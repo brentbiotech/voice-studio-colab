@@ -416,14 +416,46 @@ def slice_script_aligned_mode(
 # ==================== Faster-Whisper 辨識與端到端建集入口 ====================
 
 
+def resample_to_16k_float32(mono: np.ndarray, sr: int) -> np.ndarray:
+    """
+    將任意取樣率單聲道陣列抗混疊重採樣為 16,000 Hz float32，供 Faster-Whisper 直接推論。
+    直接傳入 NumPy 陣列可完全繞過 PyAV (`av.open(metadata_errors=...)`) 在 Python 3.13 / PyAV 14+ 的相容錯誤。
+    """
+    target_sr = 16000
+    x = np.asarray(mono, dtype=np.float64)
+    if len(x) == 0:
+        return np.zeros(0, dtype=np.float32)
+    if sr == target_sr:
+        return np.ascontiguousarray(x, dtype=np.float32)
+
+    # 低通抗混疊濾波（截止頻率 7,500 Hz，保護 16 kHz Nyquist 8,000 Hz）
+    if sr > target_sr:
+        n = len(x)
+        nfft = 1 << (n - 1).bit_length()
+        freqs = np.fft.rfftfreq(nfft, d=1.0 / sr)
+        H = 1.0 / np.sqrt(1.0 + (freqs / 7500.0) ** 8)
+        x = np.fft.irfft(np.fft.rfft(x, n=nfft) * H, n=nfft)[:n]
+
+    if sr % target_sr == 0:
+        step = sr // target_sr
+        out = x[::step]
+    else:
+        out_len = max(1, int(round(len(x) * target_sr / float(sr))))
+        src_idx = np.linspace(0.0, len(x) - 1, out_len)
+        out = np.interp(src_idx, np.arange(len(x)), x)
+    return np.ascontiguousarray(out, dtype=np.float32)
+
+
 def transcribe_wav_words(
-    wav_path: Path,
+    audio_mono: np.ndarray,
+    sr: int,
     whisper_model,
     language: str = "zh",
 ) -> List[Dict[str, Any]]:
-    """呼叫 Faster-Whisper 產出精準詞級時間戳清單。"""
+    """呼叫 Faster-Whisper（直接送 16k float32 陣列繞過 PyAV）產出精準詞級時間戳清單。"""
+    audio_16k = resample_to_16k_float32(audio_mono, sr)
     segments, _ = whisper_model.transcribe(
-        str(wav_path),
+        audio_16k,
         language=language,
         word_timestamps=True,
         vad_filter=True,
@@ -508,7 +540,11 @@ def build_dataset_from_clean_dir(
     for wp in wavs:
         samples, sr, _, _ = read_wav_float(wp)
         mono = samples[:, 0]
-        words = precomputed_words[wp.name] if precomputed_words is not None else transcribe_wav_words(wp, whisper_model)
+        words = (
+            precomputed_words[wp.name]
+            if precomputed_words is not None
+            else transcribe_wav_words(mono, sr, whisper_model)
+        )
 
         if mode == "script":
             spans = slice_script_aligned_mode(mono, sr, words, ref_sents, converter=converter)

@@ -139,6 +139,12 @@ class TestDatasetBuilderDualMode(unittest.TestCase):
             self.assertIn("顯存", recs[0].text)
             self.assertIn("Google Colab", recs[0].text)
 
+            # 驗證 48kHz -> 16kHz float32 抗混疊降採樣（徹底繞過 PyAV）
+            sig48 = np.zeros(48000 * 3, dtype=np.float64)
+            sig16 = dataset_builder.resample_to_16k_float32(sig48, 48000)
+            self.assertEqual(sig16.dtype, np.float32)
+            self.assertEqual(len(sig16), 16000 * 3)
+
 
 class TestRefSelectorAndTrainerConfig(unittest.TestCase):
     def test_auto_select_four_refs_and_profile_export(self):
