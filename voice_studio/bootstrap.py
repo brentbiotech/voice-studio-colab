@@ -368,6 +368,100 @@ def sync_pretrained_models(
     return status
 
 
+G2PW_ZIP_URL = "https://www.modelscope.cn/models/kamiorinn/g2pw/resolve/master/G2PWModel_1.1.zip"
+
+
+def sync_aux_runtime_caches(
+    paths: StudioPaths,
+    use_drive_cache: bool = True,
+) -> Dict[str, str]:
+    """
+    預先同步並快取推論首句才會 Lazy Download 的大型輔助模型，徹底消除第 1 句 30+ 秒卡頓：
+      1. `GPT_SoVITS/text/G2PWModel` (~600 MB，原本首句才跨國從 ModelScope 下載解壓)
+      2. `GPT_SoVITS/pretrained_models/fast_langdetect` (fasttext 語種辨識模型)
+    """
+    import zipfile
+
+    status: Dict[str, str] = {}
+    cache_root = paths.pretrained_cache_dir
+    if use_drive_cache:
+        cache_root.mkdir(parents=True, exist_ok=True)
+
+    # 1. G2PWModel（中文破音字預測 ONNX 模型）
+    g2pw_local = paths.gsv_dir / "GPT_SoVITS" / "text" / "G2PWModel"
+    g2pw_cache = cache_root / "G2PWModel"
+    if (g2pw_local / "g2pW.onnx").exists():
+        print("  [本地已有] G2PWModel/", flush=True)
+        status["G2PWModel"] = "local"
+    elif use_drive_cache and (g2pw_cache / "g2pW.onnx").exists():
+        t0 = time.time()
+        shutil.copytree(g2pw_cache, g2pw_local, dirs_exist_ok=True)
+        print(f"  [Drive 快取還原] G2PWModel/ ({time.time() - t0:.1f}s)", flush=True)
+        status["G2PWModel"] = "cache"
+    else:
+        print("  [首次下載] G2PWModel（僅需一次，後續將直接走 Google Drive 快取）...", flush=True)
+        t0 = time.time()
+        zip_tmp = paths.local_root / "G2PWModel_1.1.zip"
+        zip_tmp.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            with urllib.request.urlopen(G2PW_ZIP_URL, timeout=180) as resp, open(zip_tmp, "wb") as fp:
+                shutil.copyfileobj(resp, fp, length=1024 * 1024)
+            extract_tmp = paths.local_root / "_g2pw_extract"
+            if extract_tmp.exists():
+                shutil.rmtree(extract_tmp)
+            with zipfile.ZipFile(zip_tmp, "r") as zf:
+                zf.extractall(extract_tmp)
+            src_inner = extract_tmp / "G2PWModel_1.1"
+            if not (src_inner / "g2pW.onnx").exists():
+                # 容錯尋找含 g2pW.onnx 的實際資料夾
+                found_onnx = list(extract_tmp.rglob("g2pW.onnx"))
+                if not found_onnx:
+                    raise FileNotFoundError("解壓 G2PWModel 後找不到 g2pW.onnx")
+                src_inner = found_onnx[0].parent
+            shutil.copytree(src_inner, g2pw_local, dirs_exist_ok=True)
+            shutil.rmtree(extract_tmp, ignore_errors=True)
+            zip_tmp.unlink(missing_ok=True)
+            print(f"  [下載完成] G2PWModel/ ({time.time() - t0:.1f}s)", flush=True)
+            status["G2PWModel"] = "download"
+            if use_drive_cache:
+                shutil.copytree(g2pw_local, g2pw_cache, dirs_exist_ok=True)
+                print(f"    └─ 已寫入 Drive 快取：{g2pw_cache}/", flush=True)
+        except Exception as e:
+            print(f"  [提示] G2PWModel 預載略過（將於首句自動重試）：{e}", flush=True)
+            status["G2PWModel"] = "skipped"
+
+    # 2. fast_langdetect 模型快取
+    fld_local = paths.gsv_dir / "GPT_SoVITS" / "pretrained_models" / "fast_langdetect"
+    fld_cache = cache_root / "fast_langdetect"
+    fld_local.mkdir(parents=True, exist_ok=True)
+    if any(fld_local.glob("*.bin")):
+        print("  [本地已有] fast_langdetect/", flush=True)
+        status["fast_langdetect"] = "local"
+    elif use_drive_cache and fld_cache.exists() and any(fld_cache.glob("*.bin")):
+        t0 = time.time()
+        shutil.copytree(fld_cache, fld_local, dirs_exist_ok=True)
+        print(f"  [Drive 快取還原] fast_langdetect/ ({time.time() - t0:.1f}s)", flush=True)
+        status["fast_langdetect"] = "cache"
+    else:
+        try:
+            # 觸發 fast_langdetect 下載至指定快取目錄
+            os.environ["FTLANG_CACHE"] = str(fld_local)
+            import fast_langdetect  # type: ignore
+
+            if hasattr(fast_langdetect, "ft_detect") and hasattr(fast_langdetect.ft_detect, "infer"):
+                fast_langdetect.ft_detect.infer.CACHE_DIRECTORY = str(fld_local)
+            fast_langdetect.detect("測試語種模型預載入")
+            status["fast_langdetect"] = "download"
+            if use_drive_cache and any(fld_local.glob("*.bin")):
+                shutil.copytree(fld_local, fld_cache, dirs_exist_ok=True)
+                print(f"  [已寫入 Drive 快取] fast_langdetect/", flush=True)
+        except Exception as e:
+            print(f"  [提示] fast_langdetect 預載略過：{e}", flush=True)
+            status["fast_langdetect"] = "skipped"
+
+    return status
+
+
 def setup_colab_environment(
     paths: Optional[StudioPaths] = None,
     mode: str = "infer",
@@ -442,9 +536,10 @@ def setup_colab_environment(
     except Exception as e:
         print(f"[提示] NLTK 預載略過：{e}", flush=True)
 
-    # 5. 同步底模（優先走 Google Drive 快取）
-    print("\n---------- 同步 v2Pro+ 預訓練底模 ----------", flush=True)
+    # 5. 同步底模與輔助推論模型（優先走 Google Drive 快取，消除首句冷啟動下載）
+    print("\n---------- 同步 v2Pro+ 預訓練底模與輔助模型 ----------", flush=True)
     sync_pretrained_models(paths, mode=mode, use_drive_cache=use_drive_cache)
+    sync_aux_runtime_caches(paths, use_drive_cache=use_drive_cache)
 
     # 6. 最終核心模組匯入驗證
     check_mods = [

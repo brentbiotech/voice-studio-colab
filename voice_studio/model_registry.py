@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
+import time
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
@@ -265,3 +267,65 @@ def create_voice_profile_from_folder(
     if missing_txt:
         print(f"     [提醒] 以下語氣尚未填寫 prompt_text，請補齊以確保最佳發音：{missing_txt}", flush=True)
     return out_path
+
+
+def _copy_if_changed(src: Path, dst: Path) -> bool:
+    """檔案不存在或大小不同時才複製，避免同執行階段重複搬運大檔。"""
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if dst.exists() and dst.stat().st_size == src.stat().st_size:
+        return False
+    shutil.copy2(src, dst)
+    return True
+
+
+def stage_voice_model_to_local(paths: StudioPaths, voice_name: str) -> Path:
+    """
+    將個人 Google Drive 中的聲音模型（僅複製現役 GPT/SoVITS 權重 ＋ 參考音 ＋ voice_profile.json）
+    暫存至 Colab 本地高速 SSD（`/content/voice_studio_runtime/work/active_models/<voice_name>/`），
+    徹底消除推論載入與切換四段語氣時的 Google Drive FUSE I/O 延遲。
+    回傳本地 SSD 上之 `voice_profile.json` 路徑。
+    """
+    src_profile = paths.model_profile_path(voice_name)
+    if not src_profile.exists():
+        raise FileNotFoundError(f"找不到聲音設定檔：{src_profile}")
+
+    vp = json.loads(src_profile.read_text(encoding="utf-8"))
+    src_model_dir = src_profile.parent
+    local_model_dir = paths.local_work_dir / "active_models" / voice_name
+
+    # 若來源與本地目錄相同（例如本機測試），直接回傳免複製
+    if src_model_dir.resolve() == local_model_dir.resolve():
+        return src_profile
+
+    t0 = time.time()
+    copied = 0
+    local_profile = local_model_dir / "voice_profile.json"
+    if _copy_if_changed(src_profile, local_profile):
+        copied += 1
+
+    # 僅複製設定檔指定的現役 GPT / SoVITS 權重（約 ~260 MB），不搬運 checkpoints
+    src_w_dir = src_model_dir / "weights"
+    dst_w_dir = local_model_dir / "weights"
+    for key in ("gpt_filename", "sovits_filename"):
+        fname = vp.get("weights", {}).get(key, "")
+        if fname:
+            src_w = src_w_dir / fname
+            if src_w.exists() and _copy_if_changed(src_w, dst_w_dir / fname):
+                copied += 1
+
+    # 複製所有參考音檔（約 ~5 MB），讓語氣切換 100% 零 Drive FUSE 延遲
+    src_ref_dir = src_model_dir / "ref_audios"
+    dst_ref_dir = local_model_dir / "ref_audios"
+    if src_ref_dir.exists():
+        for wav in sorted(src_ref_dir.glob("*.wav")):
+            if _copy_if_changed(wav, dst_ref_dir / wav.name):
+                copied += 1
+
+    if copied > 0:
+        print(
+            f"[本地 SSD 加速] 已將「{voice_name}」同步至高速 SSD（搬運 {copied} 檔，耗時 {time.time() - t0:.1f}s）",
+            flush=True,
+        )
+    else:
+        print(f"[本地 SSD 加速] 「{voice_name}」已在本地 SSD 就緒，免重複複製。", flush=True)
+    return local_profile

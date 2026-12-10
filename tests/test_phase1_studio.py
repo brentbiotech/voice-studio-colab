@@ -17,7 +17,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from voice_studio import batch_tts, colab_ui, model_registry
+from voice_studio import batch_tts, bootstrap, colab_ui, model_registry
 from voice_studio.paths import StudioPaths
 
 
@@ -80,6 +80,50 @@ class TestModelRegistry(unittest.TestCase):
             parsed,
             {"重複": "重覆", "給付": "幾付", "ETF": "E T F", "AI": "人工智慧"},
         )
+
+    def test_stage_voice_model_to_local_and_aux_cache_hit(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            paths = StudioPaths.detect(
+                drive_root=root / "MyDrive" / "VoiceStudio_Colab",
+                local_root=root / "local",
+                gsv_dir=root / "GPT-SoVITS",
+            )
+            paths.ensure_drive_layout(voice_name="demo_stage")
+
+            w_dir = paths.model_weights_dir("demo_stage")
+            (w_dir / "demo_stage-e4.ckpt").write_bytes(b"old-e4")
+            (w_dir / "demo_stage-e8.ckpt").write_bytes(b"active-e8")
+            (w_dir / "demo_stage_e10_s420.pth").write_bytes(b"active-e10")
+            ref_dir = paths.model_ref_audios_dir("demo_stage")
+            (ref_dir / "ref_俐落專業.wav").write_bytes(b"RIFF_REF")
+            (ref_dir / "ref_texts.txt").write_text(
+                "俐落專業 | ref_俐落專業.wav | u1.wav | 6.0s | 測試參考句。\n",
+                encoding="utf-8",
+            )
+            model_registry.create_voice_profile_from_folder(paths, "demo_stage")
+
+            staged_profile = model_registry.stage_voice_model_to_local(paths, "demo_stage")
+            self.assertTrue(staged_profile.exists())
+            self.assertTrue((staged_profile.parent / "weights" / "demo_stage-e8.ckpt").exists())
+            self.assertTrue((staged_profile.parent / "weights" / "demo_stage_e10_s420.pth").exists())
+            # 確認未使用的舊 epoch 不會浪費時間搬運
+            self.assertFalse((staged_profile.parent / "weights" / "demo_stage-e4.ckpt").exists())
+            self.assertTrue((staged_profile.parent / "ref_audios" / "ref_俐落專業.wav").exists())
+
+            # 驗證 G2PWModel 與 fast_langdetect 命中 Drive 快取可還原至本地
+            g2pw_cache = paths.pretrained_cache_dir / "G2PWModel"
+            g2pw_cache.mkdir(parents=True, exist_ok=True)
+            (g2pw_cache / "g2pW.onnx").write_bytes(b"mock-onnx")
+            fld_cache = paths.pretrained_cache_dir / "fast_langdetect"
+            fld_cache.mkdir(parents=True, exist_ok=True)
+            (fld_cache / "lid.176.bin").write_bytes(b"mock-lid")
+
+            st = bootstrap.sync_aux_runtime_caches(paths, use_drive_cache=True)
+            self.assertEqual(st["G2PWModel"], "cache")
+            self.assertEqual(st["fast_langdetect"], "cache")
+            self.assertTrue((paths.gsv_dir / "GPT_SoVITS" / "text" / "G2PWModel" / "g2pW.onnx").exists())
+            self.assertTrue((paths.gsv_dir / "GPT_SoVITS" / "pretrained_models" / "fast_langdetect" / "lid.176.bin").exists())
 
 
 class TestColabUIHelpers(unittest.TestCase):
