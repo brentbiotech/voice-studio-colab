@@ -1,5 +1,6 @@
 # VoiceStudio-Colab — 全自動 Google Colab 專屬聲音建模與中英雙語配音工具組
 
+[![Open 01 建模工作室 In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/brentbiotech/voice-studio-colab/blob/main/notebooks/01_%E8%81%B2%E9%9F%B3%E5%BB%BA%E6%A8%A1%E5%B7%A5%E4%BD%9C%E5%AE%A4_Colab.ipynb)
 [![Open 02 配音工作室 In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/brentbiotech/voice-studio-colab/blob/main/notebooks/02_%E4%B8%AD%E8%8B%B1%E6%89%B9%E6%AC%A1%E9%85%8D%E9%9F%B3%E5%B7%A5%E4%BD%9C%E5%AE%A4_Colab.ipynb)
 [![Open Phase 0 Smoke Test In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/brentbiotech/voice-studio-colab/blob/main/notebooks/00_Phase0_%E5%BA%95%E5%BA%A7%E5%86%92%E7%85%99%E6%B8%AC%E8%A9%A6_Colab.ipynb)
 
@@ -30,7 +31,7 @@
 
 - [x] **Phase 0**：獨立 Public Repo 骨架、Colab 鎖版安裝器（`bootstrap.py`）、Google Drive 底模快取、跨平台音訊前處理與健檢（`audio_prep.py`）、跨平台雙語批次配音引擎（`batch_tts.py`）與免費版 T4 實測過關。
 - [x] **Phase 1**：`02_中英批次配音工作室_Colab.ipynb`（個人模型掃描／一鍵匯入 `model_registry.py` ＋ Colab 原生試聽、單句 `--reroll` 重抽與 WAV+SRT 打包下載 `colab_ui.py`）。
-- [ ] **Phase 2**：`01_聲音建模工作室_Colab.ipynb`（雙模式自動切片、參考音自動推薦與斷點續訓）。
+- [x] **Phase 2**：`01_聲音建模工作室_Colab.ipynb`（雙模式自動切片 `dataset_builder.py`、4 風格參考音自動推薦 `ref_selector.py`、依 VRAM 調優與四階段斷點續訓 `trainer.py`）。
 - [ ] **Phase 3**：通用 10～15 分鐘黃金錄音腳本、GitHub Pages 免費線上提詞機與素人新手圖文手冊。
 
 ---

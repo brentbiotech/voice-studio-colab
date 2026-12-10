@@ -237,3 +237,66 @@ def render_batch_result_panel(
 
     display(container)
     _draw(result, zip_path, drive_dest)
+
+
+def render_prep_summary_card(summary) -> None:
+    """在 Colab / Jupyter 渲染錄音健康度紅黃綠燈體檢儀表板（無 ipywidgets 時自動純文字降級）。"""
+    color_map = {
+        "OK": ("#15803D", "#F0FDF4", "🟢 綠燈・聲學品質優良"),
+        "WARN": ("#B45309", "#FFFBEB", "🟡 黃燈・可訓練（已套用溫和降噪）"),
+        "FAIL": ("#B91C1C", "#FEF2F2", "🔴 紅燈・建議改善錄音品質"),
+    }
+    fg, bg, label = color_map.get(summary.overall_status, ("#334155", "#F8FAFC", summary.overall_status))
+
+    try:
+        from IPython.display import HTML, display
+    except ImportError:
+        print(f"\n[{label}] 檔案數={summary.total_files} | 有效發聲={summary.total_speech_minutes:.1f} 分鐘")
+        for rec in summary.recommendations:
+            print(f"  - {rec}")
+        return
+
+    rec_items = "".join(f"<li>{html.escape(r)}</li>" for r in summary.recommendations)
+    card_html = f"""
+    <div style="border:1px solid {fg};border-left:5px solid {fg};border-radius:10px;
+                padding:12px 16px;background:{bg};font-family:sans-serif;margin:8px 0;">
+      <div style="font-size:15px;font-weight:700;color:{fg};margin-bottom:6px;">
+        🩺 錄音母帶健康度體檢：{label}
+      </div>
+      <div style="display:flex;gap:18px;flex-wrap:wrap;font-size:13px;color:#1E293B;margin-bottom:6px;">
+        <span><b>音檔數</b>：{summary.total_files} 支</span>
+        <span><b>總有效發聲</b>：{summary.total_speech_minutes:.1f} 分鐘</span>
+        <span><b>底噪中位數</b>：{summary.median_floor_before_db:.1f} dB → <b>{summary.median_floor_after_db:.1f} dB</b></span>
+      </div>
+      <ul style="margin:4px 0 0 18px;font-size:12.5px;color:#334155;">{rec_items}</ul>
+    </div>
+    """
+    display(HTML(card_html))
+
+
+def render_ref_audio_preview_panel(selected_refs: dict) -> None:
+    """在 Colab 渲染自動推薦的 4 支黃金參考音試聽清單。"""
+    try:
+        from IPython.display import Audio, HTML, display
+    except ImportError:
+        for tone, info in selected_refs.items():
+            print(f"  [{tone}] {info['ref_audio_filename']} ({info['duration_sec']}s) | {info['prompt_text']}")
+        return
+
+    display(
+        HTML(
+            "<div style='font-weight:700;font-size:15px;margin:10px 0 6px 0;color:#1E3A8A;'>"
+            "🌟 自動推薦之 4 組黃金參考音試聽（已同步至 Google Drive ref_audios/）</div>"
+        )
+    )
+    for tone, info in selected_refs.items():
+        row = (
+            f"<div style='margin-top:8px;padding:6px 10px;border-left:4px solid #0D9488;"
+            f"background:#F0FDFA;font-size:13px;'>"
+            f"<b>【{html.escape(str(tone))}】</b> "
+            f"<span style='color:#475569;'>({info['duration_sec']:.2f}s | 底噪 {info['floor_db']:.1f} dB | 分數 {info['score']:.1f})</span><br>"
+            f"{html.escape(str(info['prompt_text']))}</div>"
+        )
+        display(HTML(row))
+        display(Audio(filename=str(info["ref_audio_path"]), autoplay=False))
+

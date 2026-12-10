@@ -57,9 +57,20 @@ REQ_EXCLUDE_RE = re.compile(
 )
 
 
-def _run_cmd(cmd: List[str], cwd: Optional[Path] = None, env: Optional[dict] = None) -> None:
-    """執行外部指令並即時串流輸出至 Colab/終端機，失敗時明確印出完整尾端錯誤。"""
-    print(f"\n>>> {' '.join(map(str, cmd))}", flush=True)
+def _run_cmd(
+    cmd: List[str],
+    cwd: Optional[Path] = None,
+    env: Optional[dict] = None,
+    quiet_on_success: bool = False,
+    label: Optional[str] = None,
+) -> None:
+    """執行外部指令；quiet_on_success=True 時成功不刷屏，失敗則一律印出完整尾端錯誤。"""
+    t0 = time.time()
+    if quiet_on_success and label:
+        print(f"\n>>> {label} ...", flush=True)
+    else:
+        print(f"\n>>> {' '.join(map(str, cmd))}", flush=True)
+
     proc = subprocess.Popen(
         cmd,
         cwd=str(cwd) if cwd else None,
@@ -73,17 +84,20 @@ def _run_cmd(cmd: List[str], cwd: Optional[Path] = None, env: Optional[dict] = N
     tail_lines: List[str] = []
     assert proc.stdout is not None
     for line in proc.stdout:
-        print(line, end="", flush=True)
+        if not quiet_on_success:
+            print(line, end="", flush=True)
         tail_lines.append(line)
-        if len(tail_lines) > 80:
+        if len(tail_lines) > 120:
             tail_lines.pop(0)
     ret = proc.wait()
     if ret != 0:
-        err_tail = "".join(tail_lines[-30:])
+        err_tail = "".join(tail_lines[-40:])
         raise RuntimeError(
             f"指令執行失敗（exit code={ret}）：{' '.join(map(str, cmd))}\n"
             f"--- 錯誤輸出尾端 ---\n{err_tail}"
         )
+    if quiet_on_success and label:
+        print(f"    [OK] {label} 完成（{time.time() - t0:.1f}s）", flush=True)
 
 
 def mount_google_drive(mount_point: str = "/content/drive") -> Path:
@@ -517,13 +531,29 @@ def setup_colab_environment(
     if mode == "train":
         core_pkgs.append("faster-whisper")
 
-    _run_cmd([sys.executable, "-m", "pip", "install", "-c", str(constraints_path), *extra_idx_args, *core_pkgs])
-    install_pyopenjtalk_or_stub(constraints_path, extra_idx_args)
-
     filtered_req = paths.local_root / "requirements_colab_filtered.txt"
     kept, skipped = filter_gsv_requirements(paths.gsv_dir / "requirements.txt", filtered_req)
     print(f"[依賴過濾] 保留 {len(kept)} 項，排除 {len(skipped)} 項衝突/編譯套件。", flush=True)
-    _run_cmd([sys.executable, "-m", "pip", "install", "-c", str(constraints_path), *extra_idx_args, "-r", str(filtered_req)])
+
+    # 合併為單次 pip install（同步對齊 huggingface-hub<1.0 與 transformers 4.x，加速並消除多餘紅字警告）
+    _run_cmd(
+        [
+            sys.executable,
+            "-m",
+            "pip",
+            "install",
+            "--disable-pip-version-check",
+            "-c",
+            str(constraints_path),
+            *extra_idx_args,
+            *core_pkgs,
+            "-r",
+            str(filtered_req),
+        ],
+        quiet_on_success=True,
+        label=f"單次安裝相容相依套件（模式：{mode}）",
+    )
+    install_pyopenjtalk_or_stub(constraints_path, extra_idx_args)
 
     install_jieba_fast_shim()
 
