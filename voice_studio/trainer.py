@@ -30,12 +30,33 @@ MODEL_VERSION = "v2ProPlus"
 
 
 @dataclass
+class HardwareProfile:
+    gpu_name: str
+    vram_gb: float
+    sys_ram_gb: float
+    cpu_cores: int
+    tier: str  # "FREE_LOW_RAM" | "PRO_BALANCED" | "ULTRA_WORKSTATION"
+
+
+@dataclass
+class AutoTuneDecision:
+    tier: str
+    batch_size: int
+    num_workers: int
+    sovits_save_every: int
+    gpt_save_every: int
+    if_save_latest: bool
+    reason: str
+
+
+@dataclass
 class TrainingConfig:
     voice_name: str
     sovits_epochs: int = 10
     gpt_epochs: int = 8
-    save_every_epoch: int = 2
-    batch_size: Optional[int] = None  # None = 依 GPU VRAM 與樣本數自動決定
+    save_every_epoch: Optional[int] = None  # None = 依硬體自適應決定
+    batch_size: Optional[int] = None        # None = 依硬體與語料量自適應決定
+    num_workers: Optional[int] = None       # None = 依 CPU 核心與系統 RAM 自適應決定
     if_dpo: bool = True
     resume: bool = True
     save_features_checkpoint: bool = True
@@ -53,20 +74,43 @@ class TrainingResult:
     elapsed_sec: float
 
 
-def recommend_batch_size(vram_gb: float, num_samples: int) -> int:
-    """
-    依 GPU 顯存與語料條數回傳最佳微調 batch_size：
-    - 14 GB+（Colab T4 15GB / L4 / A100）且語料 >= 48 句 -> 8（吃滿算力又不失小樣本收斂品質）
-    - 10 GB+ 且語料 >= 24 句 -> 6
-    - 其餘 -> 4（極小樣本安全下限為 2）
-    """
-    if num_samples < 12:
-        return max(1, min(2, num_samples))
-    if vram_gb >= 14.0 and num_samples >= 48:
-        return 8
-    if vram_gb >= 10.0 and num_samples >= 24:
-        return 6
-    return min(4, max(2, num_samples // 4))
+def detect_system_ram_gb() -> float:
+    """跨平台免外部依賴偵測系統實體總記憶體（GB）。"""
+    # Linux / Colab：讀取 /proc/meminfo
+    meminfo = Path("/proc/meminfo")
+    if meminfo.exists():
+        try:
+            for ln in meminfo.read_text(encoding="utf-8", errors="ignore").splitlines():
+                if ln.startswith("MemTotal:"):
+                    kb = int(ln.split()[1])
+                    return round(kb / (1024 * 1024), 2)
+        except Exception:
+            pass
+    # Windows：透過標準庫 ctypes 查詢 GlobalMemoryStatusEx
+    if os.name == "nt":
+        try:
+            import ctypes
+
+            class _MEMORYSTATUSEX(ctypes.Structure):
+                _fields_ = [
+                    ("dwLength", ctypes.c_ulong),
+                    ("dwMemoryLoad", ctypes.c_ulong),
+                    ("ullTotalPhys", ctypes.c_ulonglong),
+                    ("ullAvailPhys", ctypes.c_ulonglong),
+                    ("ullTotalPageFile", ctypes.c_ulonglong),
+                    ("ullAvailPageFile", ctypes.c_ulonglong),
+                    ("ullTotalVirtual", ctypes.c_ulonglong),
+                    ("ullAvailVirtual", ctypes.c_ulonglong),
+                    ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+                ]
+
+            stat = _MEMORYSTATUSEX()
+            stat.dwLength = ctypes.sizeof(_MEMORYSTATUSEX)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat)):
+                return round(stat.ullTotalPhys / (1024**3), 2)
+        except Exception:
+            pass
+    return 12.0
 
 
 def detect_gpu_vram_gb() -> float:
@@ -81,12 +125,109 @@ def detect_gpu_vram_gb() -> float:
     return 0.0
 
 
+def detect_hardware_profile() -> HardwareProfile:
+    """自動探測目前機器之 GPU、VRAM、系統 RAM 與 CPU 核心數並判定資源等級。"""
+    gpu_name = "CPU"
+    vram_gb = 0.0
+    try:
+        import torch
+
+        if torch.cuda.is_available():
+            props = torch.cuda.get_device_properties(0)
+            gpu_name = props.name
+            vram_gb = round(props.total_memory / (1024**3), 2)
+    except Exception:
+        pass
+
+    sys_ram_gb = detect_system_ram_gb()
+    cpu_cores = max(1, os.cpu_count() or 2)
+
+    if vram_gb >= 32.0 and sys_ram_gb >= 40.0 and cpu_cores >= 8:
+        tier = "ULTRA_WORKSTATION"
+    elif sys_ram_gb >= 18.0 and cpu_cores >= 4 and vram_gb >= 12.0:
+        tier = "PRO_BALANCED"
+    else:
+        tier = "FREE_LOW_RAM"
+
+    return HardwareProfile(
+        gpu_name=gpu_name,
+        vram_gb=vram_gb,
+        sys_ram_gb=sys_ram_gb,
+        cpu_cores=cpu_cores,
+        tier=tier,
+    )
+
+
+def recommend_batch_size(vram_gb: float, num_samples: int, sys_ram_gb: float = 16.0) -> int:
+    """依 GPU 顯存、系統記憶體與語料條數回傳最佳微調 batch_size。"""
+    if num_samples < 12:
+        return max(1, min(2, num_samples))
+    if vram_gb >= 32.0 and sys_ram_gb >= 40.0 and num_samples >= 180:
+        return 12
+    if vram_gb >= 14.0 and sys_ram_gb >= 18.0 and num_samples >= 48:
+        return 8
+    # 免費版 Colab（12.7 GB 系統 RAM）：batch_size=6 較 8 省下 ~2.5 GB RAM 峰值、杜絕 Swap 卡慢
+    if vram_gb >= 14.0 and num_samples >= 36:
+        return 6
+    if vram_gb >= 10.0 and num_samples >= 24:
+        return 6
+    return min(4, max(2, num_samples // 4))
+
+
+def recommend_training_profile(
+    hw: HardwareProfile,
+    num_samples: int,
+    sovits_epochs: int = 10,
+    gpt_epochs: int = 8,
+) -> AutoTuneDecision:
+    """依硬體探測結果自動產出最佳 batch_size、num_workers 與存檔節奏。"""
+    bs = recommend_batch_size(hw.vram_gb, num_samples, sys_ram_gb=hw.sys_ram_gb)
+
+    if hw.tier == "ULTRA_WORKSTATION":
+        nw = min(6, max(2, hw.cpu_cores // 2))
+        return AutoTuneDecision(
+            tier=hw.tier,
+            batch_size=bs,
+            num_workers=nw,
+            sovits_save_every=2,
+            gpt_save_every=2,
+            if_save_latest=False,
+            reason="高階旗艦算力（A100/高 RAM）：多核高速載入並保留每 2 epoch 權重供精挑",
+        )
+
+    if hw.tier == "PRO_BALANCED":
+        nw = min(4, max(2, hw.cpu_cores // 2))
+        return AutoTuneDecision(
+            tier=hw.tier,
+            batch_size=bs,
+            num_workers=nw,
+            sovits_save_every=max(2, sovits_epochs // 2),
+            gpt_save_every=max(2, gpt_epochs // 2),
+            if_save_latest=False,
+            reason="中高階雲端／桌機（Pro L4/高 RAM）：平衡加速並保留中段＋最終定案權重",
+        )
+
+    # FREE_LOW_RAM（免費版 Colab T4 12.7 GB RAM / 2 核 CPU 等環境）
+    nw = min(2, hw.cpu_cores)
+    return AutoTuneDecision(
+        tier=hw.tier,
+        batch_size=bs,
+        num_workers=nw,
+        sovits_save_every=sovits_epochs,
+        gpt_save_every=gpt_epochs,
+        if_save_latest=False,
+        reason="低系統 RAM 省記憶體高速模式（防 12.7GB Swap）：鎖定 2 worker 且僅於最終 epoch 存檔",
+    )
+
+
 def _build_base_env(gsv_dir: Path) -> Dict[str, str]:
     env = os.environ.copy()
     sep = ";" if os.name == "nt" else ":"
     env["PYTHONPATH"] = f"{gsv_dir}{sep}{gsv_dir / 'GPT_SoVITS'}"
     env["TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD"] = "1"
     env["PYTHONUTF8"] = "1"
+    env["TF_CPP_MIN_LOG_LEVEL"] = "3"
+    env["PYTHONWARNINGS"] = "ignore"
     env["version"] = MODEL_VERSION
     return env
 
@@ -154,6 +295,7 @@ def build_sovits_train_config(
     epochs: int,
     batch_size: int,
     save_every_epoch: int,
+    if_save_latest: bool = False,
 ) -> Path:
     """依 GPT-SoVITS 官方 s2v2ProPlus.json 範本動態產生訓練設定檔。"""
     tpl = gsv_dir / "GPT_SoVITS" / "configs" / "s2v2ProPlus.json"
@@ -164,7 +306,7 @@ def build_sovits_train_config(
     s2_cfg["train"]["fp16_run"] = True
     s2_cfg["train"]["pretrained_s2G"] = "GPT_SoVITS/pretrained_models/v2Pro/s2Gv2ProPlus.pth"
     s2_cfg["train"]["pretrained_s2D"] = "GPT_SoVITS/pretrained_models/v2Pro/s2Dv2ProPlus.pth"
-    s2_cfg["train"]["if_save_latest"] = True
+    s2_cfg["train"]["if_save_latest"] = bool(if_save_latest)
     s2_cfg["train"]["if_save_every_weights"] = True
     s2_cfg["train"]["save_every_epoch"] = int(save_every_epoch)
     s2_cfg["train"]["gpu_numbers"] = "0"
@@ -190,6 +332,8 @@ def build_gpt_train_config(
     batch_size: int,
     save_every_epoch: int,
     if_dpo: bool = True,
+    num_workers: int = 2,
+    if_save_latest: bool = False,
 ) -> Path:
     """依 GPT-SoVITS 官方 s1longer-v2.yaml 範本動態產生 GPT s1v3 + DPO 訓練設定檔。"""
     import yaml  # type: ignore
@@ -200,11 +344,12 @@ def build_gpt_train_config(
     s1_cfg["train"]["epochs"] = int(epochs)
     s1_cfg["train"]["save_every_n_epoch"] = int(save_every_epoch)
     s1_cfg["train"]["if_save_every_weights"] = True
-    s1_cfg["train"]["if_save_latest"] = True
+    s1_cfg["train"]["if_save_latest"] = bool(if_save_latest)
     s1_cfg["train"]["if_dpo"] = bool(if_dpo)
     s1_cfg["train"]["precision"] = "16-mixed"
     s1_cfg["train"]["half_weights_save_dir"] = str(gpt_out_dir)
     s1_cfg["train"]["exp_name"] = voice_name
+    s1_cfg.setdefault("data", {})["num_workers"] = int(num_workers)
     s1_cfg["pretrained_s1"] = "GPT_SoVITS/pretrained_models/s1v3.ckpt"
     s1_cfg["train_semantic_path"] = str(opt_dir / "6-name2semantic.tsv")
     s1_cfg["train_phoneme_path"] = str(opt_dir / "2-name2text.txt")
@@ -277,11 +422,23 @@ def run_training_pipeline(
     local_list = opt_dir / "train_colab.list"
     num_samples = normalize_training_list(dataset_list, sliced_dir, local_list, voice_name)
 
-    vram_gb = detect_gpu_vram_gb()
-    bs = cfg.batch_size if cfg.batch_size else recommend_batch_size(vram_gb, num_samples)
+    hw = detect_hardware_profile()
+    auto = recommend_training_profile(
+        hw, num_samples, sovits_epochs=cfg.sovits_epochs, gpt_epochs=cfg.gpt_epochs
+    )
+    bs = cfg.batch_size if cfg.batch_size else auto.batch_size
+    nw = cfg.num_workers if cfg.num_workers is not None else auto.num_workers
+    s2_save_every = cfg.save_every_epoch if cfg.save_every_epoch else auto.sovits_save_every
+    s1_save_every = cfg.save_every_epoch if cfg.save_every_epoch else auto.gpt_save_every
+
     print(
-        f"[訓練啟動] 聲音：{voice_name} | 有效切片：{num_samples} 條 | "
-        f"GPU VRAM：{vram_gb} GB | 採用 batch_size={bs} | SoVITS {cfg.sovits_epochs}e / GPT {cfg.gpt_epochs}e",
+        f"[硬體自適應] 等級：{hw.tier} | GPU：{hw.gpu_name} ({hw.vram_gb} GB) | "
+        f"系統 RAM：{hw.sys_ram_gb} GB | CPU：{hw.cpu_cores} 核",
+        flush=True,
+    )
+    print(
+        f"[自動配置] 有效切片：{num_samples} 條 | batch_size={bs} | num_workers={nw} | "
+        f"存檔間隔：SoVITS 每 {s2_save_every}e / GPT 每 {s1_save_every}e（{auto.reason}）",
         flush=True,
     )
 
@@ -363,7 +520,8 @@ def run_training_pipeline(
             voice_name=voice_name,
             epochs=cfg.sovits_epochs,
             batch_size=bs,
-            save_every_epoch=cfg.save_every_epoch,
+            save_every_epoch=s2_save_every,
+            if_save_latest=auto.if_save_latest,
         )
         _run_step(
             f"Stage 2：SoVITS v2Pro+ 微調 (epochs={cfg.sovits_epochs}, batch={bs})",
@@ -396,8 +554,10 @@ def run_training_pipeline(
             voice_name=voice_name,
             epochs=cfg.gpt_epochs,
             batch_size=bs,
-            save_every_epoch=cfg.save_every_epoch,
+            save_every_epoch=s1_save_every,
             if_dpo=cfg.if_dpo,
+            num_workers=nw,
+            if_save_latest=auto.if_save_latest,
         )
         s1_env = base_env.copy()
         s1_env["hz"] = "25hz"

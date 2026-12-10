@@ -209,10 +209,28 @@ class TestRefSelectorAndTrainerConfig(unittest.TestCase):
             self.assertEqual(prof_data["ref_profiles"]["短影音高能"]["prompt_text"], samples_spec[1][3])
 
     def test_trainer_batch_size_and_config_generation(self):
-        self.assertEqual(trainer.recommend_batch_size(14.56, 120), 8)
-        self.assertEqual(trainer.recommend_batch_size(8.0, 120), 4)
-        self.assertEqual(trainer.recommend_batch_size(14.56, 30), 6)
-        self.assertEqual(trainer.recommend_batch_size(14.56, 8), 2)
+        # 驗證三級硬體自適應配置（免費 T4 / Pro L4 / 旗艦 A100）
+        hw_free = trainer.HardwareProfile("Tesla T4", vram_gb=14.56, sys_ram_gb=12.7, cpu_cores=2, tier="FREE_LOW_RAM")
+        auto_free = trainer.recommend_training_profile(hw_free, num_samples=120, sovits_epochs=10, gpt_epochs=8)
+        self.assertEqual(auto_free.batch_size, 6)
+        self.assertEqual(auto_free.num_workers, 2)
+        self.assertEqual(auto_free.sovits_save_every, 10)
+        self.assertFalse(auto_free.if_save_latest)
+
+        hw_pro = trainer.HardwareProfile("NVIDIA L4", vram_gb=22.5, sys_ram_gb=53.0, cpu_cores=8, tier="PRO_BALANCED")
+        auto_pro = trainer.recommend_training_profile(hw_pro, num_samples=120, sovits_epochs=10, gpt_epochs=8)
+        self.assertEqual(auto_pro.batch_size, 8)
+        self.assertEqual(auto_pro.num_workers, 4)
+        self.assertEqual(auto_pro.sovits_save_every, 5)
+
+        hw_ultra = trainer.HardwareProfile("NVIDIA A100", vram_gb=40.0, sys_ram_gb=83.5, cpu_cores=12, tier="ULTRA_WORKSTATION")
+        auto_ultra = trainer.recommend_training_profile(hw_ultra, num_samples=200, sovits_epochs=10, gpt_epochs=8)
+        self.assertEqual(auto_ultra.batch_size, 12)
+        self.assertEqual(auto_ultra.num_workers, 6)
+        self.assertEqual(auto_ultra.sovits_save_every, 2)
+
+        self.assertEqual(trainer.recommend_batch_size(8.0, 120, sys_ram_gb=32.0), 4)
+        self.assertEqual(trainer.recommend_batch_size(14.56, 8, sys_ram_gb=12.7), 2)
 
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -224,26 +242,30 @@ class TestRefSelectorAndTrainerConfig(unittest.TestCase):
                 encoding="utf-8",
             )
             (cfg_dir / "s1longer-v2.yaml").write_text(
-                "train:\n  batch_size: 4\n  epochs: 15\n",
+                "train:\n  batch_size: 4\n  epochs: 15\ndata:\n  num_workers: 6\n",
                 encoding="utf-8",
             )
 
             opt_dir = gsv_dir / "logs" / "my_v1"
             s2_json = trainer.build_sovits_train_config(
-                gsv_dir, opt_dir, gsv_dir / "SoVITS_weights_v2ProPlus", "my_v1", epochs=10, batch_size=8, save_every_epoch=2
+                gsv_dir, opt_dir, gsv_dir / "SoVITS_weights_v2ProPlus", "my_v1",
+                epochs=10, batch_size=6, save_every_epoch=10, if_save_latest=False,
             )
             s2 = json.loads(s2_json.read_text(encoding="utf-8"))
-            self.assertEqual(s2["train"]["batch_size"], 8)
+            self.assertEqual(s2["train"]["batch_size"], 6)
             self.assertEqual(s2["train"]["epochs"], 10)
+            self.assertFalse(s2["train"]["if_save_latest"])
             self.assertEqual(s2["version"], "v2ProPlus")
 
             s1_yaml = trainer.build_gpt_train_config(
-                gsv_dir, opt_dir, gsv_dir / "GPT_weights_v2ProPlus", "my_v1", epochs=8, batch_size=8, save_every_epoch=2, if_dpo=True
+                gsv_dir, opt_dir, gsv_dir / "GPT_weights_v2ProPlus", "my_v1",
+                epochs=8, batch_size=6, save_every_epoch=8, if_dpo=True, num_workers=2, if_save_latest=False,
             )
             s1_txt = s1_yaml.read_text(encoding="utf-8")
-            self.assertIn("batch_size: 8", s1_txt)
-            self.assertIn("epochs: 8", s1_txt)
+            self.assertIn("batch_size: 6", s1_txt)
+            self.assertIn("num_workers: 2", s1_txt)
             self.assertIn("if_dpo: true", s1_txt)
+            self.assertIn("if_save_latest: false", s1_txt)
 
 
 if __name__ == "__main__":
