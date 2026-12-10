@@ -1,7 +1,7 @@
 """
 VoiceStudio-Colab GPT-SoVITS v2Pro+ 雲端微調訓練引擎（含依 VRAM 調優與 Drive 斷點續傳）
 ========================================================================================
-承襲 brent_voice_v3 本機實戰驗證配置並專為免費版 Google Colab T4 (15 GB VRAM) 強化：
+承襲 v3 實戰驗證配置並專為免費版 Google Colab T4 (15 GB VRAM) 與高階雲端算力自適應強化：
 1. 依 GPU VRAM 與有效語料條數動態挑選最佳 `batch_size`（T4 15 GB 預設 batch_size=8，提速 25%~40%
    同時維持小樣本高擬真度收斂；8 GB 顯卡自動退回 batch_size=4）。
 2. 四階段斷點續傳（Google Drive `02_models/<voice>/checkpoints/` 與 `weights/`）：

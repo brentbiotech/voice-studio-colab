@@ -1,0 +1,1132 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>VoiceStudio-Colab｜免費線上黃金錄音提詞機（90 句通用台灣口語版）</title>
+<style>
+  :root {
+    --bg: #0b1120;
+    --panel: #111827;
+    --panel2: #1e293b;
+    --border: #334155;
+    --text: #f8fafc;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --green: #22c55e;
+    --amber: #f59e0b;
+    --rose: #f43f5e;
+    --purple: #a855f7;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", system-ui, sans-serif;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 18px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-weight: 700;
+    font-size: 16px;
+  }
+  .brand-pill {
+    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: rgba(56, 189, 248, 0.16);
+    color: var(--accent);
+    border: 1px solid rgba(56, 189, 248, 0.35);
+  }
+  .nav-links {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .nav-btn, button {
+    cursor: pointer;
+    border: 1px solid var(--border);
+    background: var(--panel2);
+    color: var(--text);
+    padding: 6px 12px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    text-decoration: none;
+    transition: 0.15s;
+  }
+  .nav-btn:hover, button:hover { border-color: var(--accent); background: #26354d; }
+  .btn-primary { background: #2563eb; border-color: #3b82f6; }
+  .btn-primary:hover { background: #1d4ed8; }
+  .btn-warn { background: #b45309; border-color: #f59e0b; }
+  .btn-warn:hover { background: #92400e; }
+  .btn-green { background: #15803d; border-color: #22c55e; }
+  .btn-green:hover { background: #166534; }
+
+  .layout {
+    display: grid;
+    grid-template-columns: 270px 1fr;
+    flex: 1;
+    min-height: 0;
+  }
+  @media (max-width: 860px) {
+    .layout { grid-template-columns: 1fr; }
+    .sidebar { max-height: 220px; border-right: none; border-bottom: 1px solid var(--border); }
+  }
+  .sidebar {
+    background: var(--panel);
+    border-right: 1px solid var(--border);
+    padding: 12px;
+    overflow-y: auto;
+  }
+  .side-title {
+    font-size: 12px;
+    color: var(--muted);
+    margin: 4px 0 8px 4px;
+    letter-spacing: 0.5px;
+  }
+  .unit-item {
+    padding: 10px 11px;
+    border-radius: 9px;
+    border: 1px solid transparent;
+    cursor: pointer;
+    margin-bottom: 6px;
+    background: rgba(30, 41, 59, 0.45);
+  }
+  .unit-item:hover { border-color: var(--border); }
+  .unit-item.active {
+    background: rgba(37, 99, 235, 0.22);
+    border-color: #3b82f6;
+  }
+  .unit-code { font-size: 11px; color: var(--accent); font-weight: 700; }
+  .unit-name { font-size: 13.5px; font-weight: 600; margin-top: 2px; }
+  .unit-meta { font-size: 11px; color: var(--muted); margin-top: 3px; }
+
+  .stage {
+    display: flex;
+    flex-direction: column;
+    padding: 18px 24px;
+    gap: 14px;
+    max-width: 1060px;
+    width: 100%;
+    margin: 0 auto;
+  }
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 10px 14px;
+  }
+  .ctrl-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  select, input[type="range"] {
+    background: var(--panel2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 4px 8px;
+    font-size: 12.5px;
+  }
+  .tip-bar {
+    background: rgba(14, 165, 233, 0.1);
+    border: 1px solid rgba(56, 189, 248, 0.28);
+    border-radius: 10px;
+    padding: 9px 14px;
+    font-size: 13px;
+    color: #e0f2fe;
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .prompter-card {
+    flex: 1;
+    min-height: 310px;
+    background: #0f172a;
+    border: 2px solid var(--border);
+    border-radius: 16px;
+    padding: 28px 34px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    text-align: center;
+    position: relative;
+    user-select: none;
+  }
+  .prompter-card.ref-casual { border-color: #38bdf8; box-shadow: 0 0 24px rgba(56, 189, 248, 0.16); }
+  .prompter-card.ref-pro { border-color: #22c55e; box-shadow: 0 0 24px rgba(34, 197, 94, 0.16); }
+  .prompter-card.ref-warm { border-color: #f59e0b; box-shadow: 0 0 24px rgba(245, 158, 11, 0.16); }
+  .prompter-card.ref-hook { border-color: #f43f5e; box-shadow: 0 0 24px rgba(244, 63, 94, 0.18); }
+
+  .line-counter {
+    position: absolute;
+    top: 14px;
+    left: 20px;
+    font-size: 13px;
+    color: var(--muted);
+    font-weight: 700;
+  }
+  .ref-badge {
+    position: absolute;
+    top: 12px;
+    right: 20px;
+    font-size: 12px;
+    font-weight: 700;
+    padding: 3px 10px;
+    border-radius: 999px;
+    display: none;
+  }
+  .ref-badge.show { display: inline-block; }
+  .prev-line {
+    font-size: 16px;
+    color: #475569;
+    margin-bottom: 16px;
+    min-height: 24px;
+  }
+  .cur-line {
+    font-size: 40px;
+    line-height: 1.5;
+    font-weight: 700;
+    color: #ffffff;
+    max-width: 920px;
+    letter-spacing: 0.5px;
+  }
+  .next-line {
+    font-size: 18px;
+    color: #64748b;
+    margin-top: 22px;
+    min-height: 26px;
+  }
+  .status-banner {
+    margin-top: 18px;
+    height: 32px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--accent);
+  }
+  .progress-wrap {
+    width: 100%;
+    height: 7px;
+    background: #1e293b;
+    border-radius: 999px;
+    overflow: hidden;
+  }
+  .progress-fill {
+    height: 100%;
+    background: linear-gradient(90deg, #38bdf8, #22c55e);
+    width: 0%;
+    transition: width 0.2s;
+  }
+  .bottom-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .shortcut-hint {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  kbd {
+    background: var(--panel2);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 1px 6px;
+    font-size: 11px;
+    color: #e2e8f0;
+  }
+  .overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(2, 6, 23, 0.78);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 99;
+    padding: 18px;
+  }
+  .overlay.show { display: flex; }
+  .modal {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    max-width: 620px;
+    width: 100%;
+    padding: 20px 24px;
+    line-height: 1.65;
+  }
+  .modal h3 { margin: 0 0 10px 0; color: var(--accent); }
+  .modal textarea {
+    width: 100%;
+    min-height: 180px;
+    background: #0f172a;
+    color: #f8fafc;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px;
+    font-size: 14px;
+    font-family: inherit;
+  }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="brand">
+    <span>🎙️ VoiceStudio-Colab 免費線上提詞機</span>
+    <span class="brand-pill">純視覺零提示音・90 句通用台灣口語</span>
+  </div>
+  <div class="nav-links">
+    <button onclick="openModal('checkModal')">✅ 錄音前 60 秒檢核</button>
+    <button onclick="openModal('customModal')">📝 匯入自訂稿</button>
+    <a class="nav-btn btn-primary" href="https://colab.research.google.com/github/brentbiotech/voice-studio-colab/blob/main/notebooks/01_%E8%81%B2%E9%9F%B3%E5%BB%BA%E6%A8%A1%E5%B7%A5%E4%BD%9C%E5%AE%A4_Colab.ipynb" target="_blank" rel="noopener">🧬 開啟 01_建模工作室</a>
+    <a class="nav-btn btn-green" href="https://colab.research.google.com/github/brentbiotech/voice-studio-colab/blob/main/notebooks/02_%E4%B8%AD%E8%8B%B1%E6%89%B9%E6%AC%A1%E9%85%8D%E9%9F%B3%E5%B7%A5%E4%BD%9C%E5%AE%A4_Colab.ipynb" target="_blank" rel="noopener">🎧 開啟 02_配音工作室</a>
+    <a class="nav-btn" href="https://github.com/brentbiotech/voice-studio-colab" target="_blank" rel="noopener">📖 GitHub 指南</a>
+  </div>
+</div>
+
+<div class="layout">
+  <aside class="sidebar">
+    <div class="side-title">選擇錄音單元（建議全錄 U01～U06，約 10～13 分鐘）</div>
+    <div id="unitList"></div>
+  </aside>
+
+  <main class="stage">
+    <div class="controls">
+      <button id="btnStart" class="btn-primary" onclick="startSession()">▶ 3 秒倒數開錄</button>
+      <button id="btnAuto" onclick="toggleAutoMode()">模式：單鍵 Space 換句</button>
+      <button class="btn-warn" onclick="triggerRetake()">🔁 吃螺絲停 2 秒重唸 (R)</button>
+      <div class="ctrl-group">
+        <span>字體</span>
+        <input id="fontRange" type="range" min="26" max="58" value="40" oninput="setFontSize(this.value)" />
+      </div>
+      <div class="ctrl-group">
+        <span>自動語速</span>
+        <select id="cpsSelect">
+          <option value="3.6">偏慢 3.6 字/秒</option>
+          <option value="4.2" selected>標準 4.2 字/秒</option>
+          <option value="4.8">俐落 4.8 字/秒</option>
+        </select>
+      </div>
+      <button onclick="toggleFullscreen()">⛶ 全螢幕</button>
+    </div>
+
+    <div class="tip-bar">
+      <span id="unitTip">錄音提示載入中...</span>
+      <span id="unitFile" style="color:#7dd3fc;font-weight:700;"></span>
+    </div>
+
+    <div id="prompterCard" class="prompter-card" onclick="nextLineWithPause()">
+      <div id="lineCounter" class="line-counter">1 / 15</div>
+      <div id="refBadge" class="ref-badge"></div>
+      <div id="prevLine" class="prev-line"></div>
+      <div id="curLine" class="cur-line">請按「3 秒倒數開錄」或空白鍵開始</div>
+      <div id="nextLine" class="next-line"></div>
+      <div id="statusBanner" class="status-banner"></div>
+    </div>
+
+    <div class="progress-wrap"><div id="progressFill" class="progress-fill"></div></div>
+
+    <div class="bottom-bar">
+      <div>
+        <button onclick="prevLine()">← 上一句</button>
+        <button class="btn-primary" onclick="nextLineWithPause()">下一句（含 0.8s 氣口）→</button>
+      </div>
+      <div class="shortcut-hint">
+        快捷鍵：<kbd>Space</kbd> / <kbd>→</kbd> 下一句　<kbd>←</kbd> 上一句　<kbd>R</kbd> 吃螺絲停 2 秒重唸　<kbd>A</kbd> 切換全自動定速
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- 錄音前 60 秒檢核彈窗 -->
+<div id="checkModal" class="overlay" onclick="if(event.target===this) closeModal('checkModal')">
+  <div class="modal">
+    <h3>✅ 手機＋電腦 60 秒錄音檢核表（決定聲音模型 90% 品質）</h3>
+    <ol>
+      <li><b>環境降噪優先</b>：關閉冷氣、電風扇與窗戶；優先選有床墊、窗簾或打開衣櫃的房間錄音，徹底避免空曠回音。</li>
+      <li><b>錄音設備與距離</b>：手機開內建「語音備忘錄」（免裝 App）或外接麥克風，距離嘴巴約 <b>15～20 公分</b>（約一個手掌寬），不要正對麥克風噴氣。</li>
+      <li><b>零按鍵雜音技巧</b>：按下手機錄音後，可點提詞機的 <b>「全自動定速」</b> 模式並按 <b>「3 秒倒數開錄」</b>，雙手完全離開鍵盤滑鼠！</li>
+      <li><b>吃螺絲千萬別按暫停</b>：唸錯時只要按 <b>R</b>（或心裡默數安靜 2 秒），直接把整句從頭順順重唸一次即可，Colab 系統會自動幫你刪掉吃螺絲前段。</li>
+      <li><b>錄完上傳哪裡？</b>：打開你的 Google Drive → 放進 <code>VoiceStudio_Colab/01_raw_audio/&lt;你的聲音名稱&gt;/</code>，支援 <code>.m4a / .mp3 / .wav / .mp4</code>！</li>
+    </ol>
+    <div style="text-align:right;"><button class="btn-primary" onclick="closeModal('checkModal')">我知道了，開始錄音！</button></div>
+  </div>
+</div>
+
+<!-- 自訂講稿匯入彈窗 -->
+<div id="customModal" class="overlay" onclick="if(event.target===this) closeModal('customModal')">
+  <div class="modal">
+    <h3>📝 匯入自訂提詞稿（每行一句，自動切換成自訂單元）</h3>
+    <textarea id="customInput" placeholder="請貼上你想錄製的句子，每行一句..."></textarea>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">
+      <button onclick="closeModal('customModal')">取消</button>
+      <button class="btn-primary" onclick="loadCustomScript()">匯入並開始提詞</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const UNITS = [
+  {
+    "id": "u01",
+    "code": "Unit 01",
+    "title": "輕鬆聊天與日常開場（15 句）",
+    "filename": "unit01.wav",
+    "tip": "像跟好朋友在咖啡廳聊天一樣，語氣放鬆自然、略帶微笑，不用刻意字正腔圓。",
+    "isFreeTalk": false,
+    "lines": [
+      {
+        "text": "哈囉大家好，歡迎來到我的頻道，今天想用比較輕鬆的方式跟你們聊聊天。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "不知道你平常下班之後，最喜歡用什麼方式幫自己充電放鬆呢？",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "我自己最近養成了一個小習慣，就是每天早上先泡一杯熱咖啡，再開始看今天要做的事情。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "其實很多時候，生活裡真正讓人感到開心的，往往不是什麼大事，而是這些小小的日常。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "以前我總覺得要把行程排到滿才算努力，後來才發現留一點空白反而更有效率。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "可是換個角度想，我們每天這麼認真工作，本來就是為了讓自己過上更自在的生活。",
+        "refType": "輕鬆聊天",
+        "isFreeTalk": false
+      },
+      {
+        "text": "週末如果有空的話，我很喜歡去公園散散步，順便聽幾集平常沒時間聽的節目。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "你有沒有遇過那種狀況，原本只是想滑五分鐘手機，結果一抬頭已經過了一個小時？",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "說真的，這件事我以前也常常發生，後來乾脆把手機放遠一點，專注度馬上提升很多。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "最近天氣變化滿大的，早晚溫差特別明顯，大家出門記得多帶一件薄外套喔。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "我覺得跟不同領域的朋友聊天特別有趣，常常一句話就能幫自己打開全新的視角。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "有時候卡在一個問題想不通，不如先去洗個澡或睡一覺，隔天靈感可能就自己跑出來了。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "今天這段錄音其實沒有要講什麼大道理，就是把最近覺得很實用的心得整理起來分享給你。",
+        "refType": "輕鬆聊天",
+        "isFreeTalk": false
+      },
+      {
+        "text": "如果你也有類似的經驗，歡迎在底下留言跟我分享，我每一則都會認真看喔。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "好了，閒聊就到這邊，接下來我們就正式進入今天最核心的主題吧。",
+        "refType": "",
+        "isFreeTalk": false
+      }
+    ]
+  },
+  {
+    "id": "u02",
+    "code": "Unit 02",
+    "title": "俐落專業與邏輯解說（15 句）",
+    "filename": "unit02.wav",
+    "tip": "主力教學與知識分享聲線，語速穩健俐落、咬字清楚、重點詞稍微帶一點力道。",
+    "isFreeTalk": false,
+    "lines": [
+      {
+        "text": "在開始任何專案之前，最重要的一步不是馬上動手做，而是先確認真正要解決的問題。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "其實只要先抓住三個最核心的指標，你就能在短時間內看懂八成以上的關鍵資訊。",
+        "refType": "俐落專業",
+        "isFreeTalk": false
+      },
+      {
+        "text": "很多人一開始會把流程想得太複雜，結果還沒看到成果就先被繁瑣的細節勸退了。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "第一個原則叫做化繁為簡，把大目標拆成每天二十分鐘就能完成的小任務。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "第二個原則是建立標準化清單，只要把重複會遇到的步驟寫下來，失誤率就會大幅下降。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "第三個原則則是定期回顧數據，用客觀的結果來修正方向，而不是單純憑感覺做決定。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "我們把這套方法實際套用在工作流程裡，最明顯的改變就是準備時間直接少了一半。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "當你需要向團隊或客戶做簡報時，記得先講結論，再補上兩到三個最有說服力的證據。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "好的溝通並不是把所有專業術語都背出來，而是能用白話把複雜的邏輯講清楚。",
+        "refType": "俐落專業",
+        "isFreeTalk": false
+      },
+      {
+        "text": "如果你的簡報每一頁都塞滿密密麻麻的文字，觀眾根本來不及吸收，反而容易分心。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "建議每一張投影片只保留一個核心觀點，再搭配清楚的圖表對比，說服力會立刻倍增。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "在做版本管理與檔案備份時，最好把原始素材跟成品分開存放，日後維護才不會一團亂。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "每次完成一個階段性里程碑，花五分鐘寫下這次踩過的坑，下次就能完全避開同樣的錯誤。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "工具只是幫助我們放大效率的槓桿，真正拉開差距的，還是你背後思考問題的框架。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "以上這套邏輯不管是應用在職場簡報還是個人創作，都非常值得馬上拿來實際演練看看。",
+        "refType": "",
+        "isFreeTalk": false
+      }
+    ]
+  },
+  {
+    "id": "u03",
+    "code": "Unit 03",
+    "title": "沉穩溫暖與觀念收斂（15 句）",
+    "filename": "unit03.wav",
+    "tip": "結尾收斂與感性分享聲線，語速稍微放慢一點點，語氣真誠、溫暖、讓人感到安心。",
+    "isFreeTalk": false,
+    "lines": [
+      {
+        "text": "我們每個人在不同的人生階段，其實都會面臨迷茫跟自我懷疑的時候。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "當你覺得自己走得比別人慢，請先別急著否定自己，因為每個人都有屬於自己的節奏。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "很多看似一夕之間成功的背後，其實都是無數個安靜累積、不被人看見的夜晚。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "與其把力氣花在焦慮還沒有發生的事，不如把注意力拉回到眼前能掌握的小小行動。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "我們努力打造更有效率的工作方式，從來不是為了把自己逼到極限，而是為了換回更多陪伴家人的時間。",
+        "refType": "沉穩溫暖",
+        "isFreeTalk": false
+      },
+      {
+        "text": "就算今天只完成了一件小小的待辦事項，也值得好好肯定一下願意堅持下去的自己。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "遇到挫折的時候，試著把鏡頭拉遠來看，三年後的你回頭看這件事，可能只是一個轉折點。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "真正長久的成長，不是靠一時的熱情衝刺，而是靠每天一點點穩定而溫柔的積累。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "記得偶爾也要關掉螢幕，好好吃一頓飯、睡個好覺，把身體照顧好才是一切的根本。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "如果你現在正好處在有點疲憊的時期，希望這段聲音能帶給你一點點平靜跟力量。",
+        "refType": "沉穩溫暖",
+        "isFreeTalk": false
+      },
+      {
+        "text": "不必追求一開始就做到一百分，先讓自己勇敢跨出第一步，剩下的我們邊走邊調整就好。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "謝謝你願意花時間聽到最後，每一次的傾聽跟回饋，都是我持續創作最大的動力。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "希望今天的分享，能幫你在面對選擇的時候，多一份從容，也多一份看清方向的底氣。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "如果這支內容對你有幫助，別忘了分享給身邊正需要這份提醒的好朋友。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "祝你有個順心平安的一天，我們下一支影片再見，掰掰。",
+        "refType": "",
+        "isFreeTalk": false
+      }
+    ]
+  },
+  {
+    "id": "u04",
+    "code": "Unit 04",
+    "title": "短影音高能開場與反問驚嘆（15 句）",
+    "filename": "unit04.wav",
+    "tip": "短影音前 3 秒吸睛 Hook，語氣俐落有精神、問句上揚、驚嘆句果斷有力，切勿喊破音。",
+    "isFreeTalk": false,
+    "lines": [
+      {
+        "text": "等一下！先別滑走，你確定你每天都在用的方法真的沒問題嗎？",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "這件事真的超級重要，只要少注意這一個細節，前面的努力就可能直接白費！",
+        "refType": "短影音高能",
+        "isFreeTalk": false
+      },
+      {
+        "text": "你是不是也遇過明明花了好幾個小時重錄，結果聽起來還是怪怪的窘境？",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "難怪那麼多人做到一半就想放棄，原來關鍵根本不是你不夠努力，而是順序完全反了！",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "只要學會這三個小技巧，你原本要忙整個下午的事情，現在十分鐘就能搞定！",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "真的假的？不用買昂貴的高階顯卡，光靠一台普通筆電也能跑出這種品質嗎？",
+        "refType": "短影音高能",
+        "isFreeTalk": false
+      },
+      {
+        "text": "別再傻傻地手動一句一句對時間軸了，現在早就有一鍵自動對齊字幕的做法！",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "我以前也踩過一模一樣的雷，白白浪費了一整個週末才發現答案就在眼前！",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "你猜猜看，同樣一份簡報內容，為什麼別人講起來就是特別讓人想聽下去？",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "秘密其實超簡單，就在於開頭前五秒有沒有直接戳中觀眾心裡最在意的痛點！",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "千萬不要忽略這一步，很多新手就是急著跳過檢查，結果最後全部重頭來過！",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "看到這裡是不是突然恍然大悟？趕快先把這支影片收藏起來，免得以後要用找不到！",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "說真的，早一點把這套工具裝起來，今年至少能幫你省下上百個小時的重複勞動！",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "如果你只能記住今天的一個重點，拜託一定要把這句話刻在腦海裡！",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "準備好了嗎？接下來三十秒，我直接把最精華的實戰步驟一次拆解給你看！",
+        "refType": "",
+        "isFreeTalk": false
+      }
+    ]
+  },
+  {
+    "id": "u05",
+    "code": "Unit 05",
+    "title": "生活科技、AI 與中英夾雜（15 句）",
+    "filename": "unit05.wav",
+    "tip": "自然流暢唸出台灣日常高頻英文詞，不用刻意拉慢或切斷語流。",
+    "isFreeTalk": false,
+    "lines": [
+      {
+        "text": "這兩年 AI 工具的進步真的太快了，從寫文章到剪輯影片幾乎都能大幅提速。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "我平常寫腳本的時候，會先用 ChatGPT 或 Gemini 幫我整理大綱，再改成自己的口語。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "只要把設定檔跟程式碼放上 GitHub，不管在公司還是家裡都能隨時同步最新版本。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "你平常習慣用 YouTube 看長片學習，還是喜歡滑 IG 跟 Threads 看重點懶人包呢？",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "錄完音之後，只要把檔案直接拖進 Google Drive，打開 Colab 就能開始雲端運算。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "很多上班族每天都在處理大量的 PDF 報告、Excel 報表跟沒完沒了的 Email 信件。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "如果能把這些重複性的流程寫成自動化腳本，每天下班前就能多出半小時喘口氣。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "我自己非常喜歡在通勤的時候聽 Podcast，順便用手機的筆記 App 記下突然想到的靈感。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "不管你是用 Windows 電腦還是 Mac 筆電，現在透過瀏覽器就能體驗各種強大的雲端服務。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "記得連上穩定的 Wi-Fi 再上傳大型影片檔，才不會傳到一半突然斷線重來。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "收到朋友用 LINE 傳來的活動資訊時，我會順手同步到日曆裡，避免事情一忙就忘記。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "以前做一張好看的 PPT 封面要調半天版面，現在搭配設計模板幾分鐘就能搞定。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "用 iPhone 內建的語音備忘錄其實就能錄出很乾淨的人聲，重點是環境安靜跟收音距離。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "當 AI 幫我們處理完最耗時的草稿跟字幕後，創作者就能把心思放回真正有溫度的內容上。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "科技工具永遠都在推陳出新，保持好奇心跟動手試試看的習慣，就永遠不會落伍。",
+        "refType": "",
+        "isFreeTalk": false
+      }
+    ]
+  },
+  {
+    "id": "u06",
+    "code": "Unit 06",
+    "title": "數字、時間與長短句節奏（15 句）",
+    "filename": "unit06.wav",
+    "tip": "訓練國字數字、百分比、時間與停頓韻律，唸起來像在跟觀眾自然報數據。",
+    "isFreeTalk": false,
+    "lines": [
+      {
+        "text": "根據統計，有超過百分之八十的人在看完前三秒之後，就已經決定要不要繼續看下去了。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "如果你每天願意撥出十五分鐘練習，三個月下來就累積了將近二十三個小時的實力。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "這套流程從二零二六年開始全面支援雲端運作，完全不需要花大錢升級電腦硬體。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "我們實測過五組不同長度的音檔，結果發現十分鐘到十五分鐘是最容易達標的黃金區間。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "原本需要花上三到五個小時才能完成的後製工作，現在縮短到不到二十分鐘就能交件。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "只要把房間的環境噪音壓低十個分貝以上，成品聽起來就會立刻有錄音室的純淨質感。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "假設你每週固定產出兩支短影音，一年下來就會累積超過一百支屬於自己的數位資產。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "第一步先檢查麥克風，第二步確認提詞速度，第三步深呼吸三秒鐘就可以正式開錄。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "記住一個很簡單的口訣，單句長度盡量控制在二十到四十個字，聽起來節奏最舒服。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "如果某個段落一口氣講超過六十個字，聽眾很容易跟不上換氣點，這時候適度斷句就很重要。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "像昨天晚上九點半，我只花了不到五分鐘就把三支短片的配音跟字幕全部輸出完畢。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "就算其中有一兩句語氣不太滿意，也只要單獨重抽那一兩句就好，完全不用整支重做。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "算一算這筆時間帳，每個月至少能幫自己省下二十個小時，拿去運動或看書都超划算。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "把原本零散的經驗整理成一套可複製的系統，效率提升絕對不只是百分之十，而是好幾倍。",
+        "refType": "",
+        "isFreeTalk": false
+      },
+      {
+        "text": "恭喜你完成了全部九十句標準錄音，你現在已經擁有足以訓練高品質專屬聲音模型的黃金語料了！",
+        "refType": "",
+        "isFreeTalk": false
+      }
+    ]
+  },
+  {
+    "id": "u07",
+    "code": "Unit 07",
+    "title": "自由口說加分題（選錄 2～3 分鐘，讓音色更自然）",
+    "filename": "unit07_free.wav",
+    "tip": "挑 1～3 題自由發揮，每句講完稍微自然停頓一下，能讓 AI 學到你最真實的語氣尾音。",
+    "isFreeTalk": true,
+    "lines": [
+      {
+        "text": "聊聊你最近最喜歡的一部電影、一本書，或者一件讓你覺得很開心的生活小事。",
+        "refType": "",
+        "isFreeTalk": true
+      },
+      {
+        "text": "分享一個你平常在工作或生活中，覺得最省時、最想推薦給朋友的好用工具或習慣。",
+        "refType": "",
+        "isFreeTalk": true
+      },
+      {
+        "text": "想像你正在跟一位剛認識的新朋友介紹你自己，用一分鐘聊聊你平常都在忙些什麼。",
+        "refType": "",
+        "isFreeTalk": true
+      }
+    ]
+  }
+];
+let curUnitIdx = 0;
+let curLineIdx = 0;
+let autoMode = false;
+let timerId = null;
+
+const REF_STYLES = {
+  "輕鬆聊天": { cls: "ref-casual", bg: "rgba(56,189,248,0.2)", color: "#7dd3fc" },
+  "俐落專業": { cls: "ref-pro",    bg: "rgba(34,197,94,0.2)",  color: "#86efac" },
+  "沉穩溫暖": { cls: "ref-warm",   bg: "rgba(245,158,11,0.2)", color: "#fcd34d" },
+  "短影音高能": { cls: "ref-hook", bg: "rgba(244,63,94,0.22)", color: "#fda4af" }
+};
+
+function clearTimer() {
+  if (timerId) { clearTimeout(timerId); timerId = null; }
+}
+
+function renderSidebar() {
+  const el = document.getElementById("unitList");
+  el.innerHTML = "";
+  UNITS.forEach((u, i) => {
+    const div = document.createElement("div");
+    div.className = "unit-item" + (i === curUnitIdx ? " active" : "");
+    div.onclick = () => selectUnit(i);
+    div.innerHTML = `
+      <div class="unit-code">${u.code}</div>
+      <div class="unit-name">${u.title}</div>
+      <div class="unit-meta">${u.lines.length} 句・建議檔名 ${u.filename}</div>
+    `;
+    el.appendChild(div);
+  });
+}
+
+function renderStage(statusText = "") {
+  const u = UNITS[curUnitIdx];
+  const lines = u.lines;
+  const item = lines[curLineIdx] || { text: "本單元已完成！請切換下一個單元。", refType: "" };
+
+  document.getElementById("unitTip").textContent = "💡 錄音提示：" + (u.tip || "保持自然呼吸與穩定音量，句尾停頓約 0.8 秒。");
+  document.getElementById("unitFile").textContent = "建議存檔：" + u.filename;
+  document.getElementById("lineCounter").textContent = `${u.code}｜第 ${curLineIdx + 1} / ${lines.length} 句`;
+  document.getElementById("prevLine").textContent = curLineIdx > 0 ? lines[curLineIdx - 1].text : "";
+  document.getElementById("curLine").textContent = item.text;
+  document.getElementById("nextLine").textContent = curLineIdx + 1 < lines.length ? "下一句：" + lines[curLineIdx + 1].text : "（本單元最後一句）";
+  document.getElementById("statusBanner").textContent = statusText;
+  document.getElementById("progressFill").style.width = `${((curLineIdx + 1) / Math.max(1, lines.length)) * 100}%`;
+
+  const card = document.getElementById("prompterCard");
+  card.className = "prompter-card";
+  const badge = document.getElementById("refBadge");
+  badge.className = "ref-badge";
+  if (item.refType && REF_STYLES[item.refType]) {
+    const st = REF_STYLES[item.refType];
+    card.classList.add(st.cls);
+    badge.classList.add("show");
+    badge.style.background = st.bg;
+    badge.style.color = st.color;
+    badge.textContent = "★ 黃金參考音候選：" + item.refType;
+  }
+}
+
+function selectUnit(i) {
+  clearTimer();
+  curUnitIdx = i;
+  curLineIdx = 0;
+  renderSidebar();
+  renderStage("");
+}
+
+function scheduleNextAuto() {
+  clearTimer();
+  if (!autoMode) return;
+  const u = UNITS[curUnitIdx];
+  const item = u.lines[curLineIdx];
+  if (!item) return;
+  const cps = parseFloat(document.getElementById("cpsSelect").value || "4.2");
+  const readMs = Math.max(3200, Math.round((item.text.length / cps) * 1000) + 1200);
+  renderStage(`🤖 全自動模式進行中（本句預計 ${(readMs / 1000).toFixed(1)} 秒後換句）`);
+  timerId = setTimeout(() => {
+    if (curLineIdx + 1 < u.lines.length) {
+      curLineIdx++;
+      renderStage("");
+      scheduleNextAuto();
+    } else {
+      renderStage("🎉 本單元錄製完成！可停 2 秒結束錄音或切換下一單元。");
+    }
+  }, readMs);
+}
+
+function startSession() {
+  clearTimer();
+  let sec = 3;
+  const tick = () => {
+    if (sec > 0) {
+      renderStage(`⏳ 請雙手離開鍵盤，${sec} 秒後開始唸出本句...`);
+      sec--;
+      timerId = setTimeout(tick, 1000);
+    } else {
+      renderStage("🟢 開始錄音！自然唸出本句");
+      if (autoMode) scheduleNextAuto();
+    }
+  };
+  tick();
+}
+
+function nextLineWithPause() {
+  clearTimer();
+  const u = UNITS[curUnitIdx];
+  if (curLineIdx + 1 >= u.lines.length) {
+    renderStage("🎉 本單元已完成！可切換至左側下一個單元。");
+    return;
+  }
+  renderStage("⏸ 保留 0.8 秒自然氣口...");
+  timerId = setTimeout(() => {
+    curLineIdx++;
+    renderStage("");
+    if (autoMode) scheduleNextAuto();
+  }, 800);
+}
+
+function prevLine() {
+  clearTimer();
+  if (curLineIdx > 0) curLineIdx--;
+  renderStage("");
+}
+
+function triggerRetake() {
+  clearTimer();
+  let sec = 2;
+  const tick = () => {
+    if (sec > 0) {
+      renderStage(`🔁 吃螺絲免暫停：保持安靜 ${sec} 秒，等等從頭重唸這一句...`);
+      sec--;
+      timerId = setTimeout(tick, 1000);
+    } else {
+      renderStage("🟢 請重新順順唸出本句！");
+      if (autoMode) scheduleNextAuto();
+    }
+  };
+  tick();
+}
+
+function toggleAutoMode() {
+  autoMode = !autoMode;
+  clearTimer();
+  const btn = document.getElementById("btnAuto");
+  btn.textContent = autoMode ? "模式：全自動定速（零按鍵雜音）" : "模式：單鍵 Space 換句";
+  btn.className = autoMode ? "btn-green" : "";
+  if (autoMode) scheduleNextAuto();
+  else renderStage("已切回單鍵 Space 換句模式");
+}
+
+function setFontSize(val) {
+  document.getElementById("curLine").style.fontSize = val + "px";
+}
+
+function toggleFullscreen() {
+  if (!document.fullscreenElement) document.documentElement.requestFullscreen();
+  else document.exitFullscreen();
+}
+
+function openModal(id) { document.getElementById(id).classList.add("show"); }
+function closeModal(id) { document.getElementById(id).classList.remove("show"); }
+
+function loadCustomScript() {
+  const raw = document.getElementById("customInput").value || "";
+  const lines = raw.split(/\r?\n/).map(s => s.trim()).filter(Boolean).map(t => ({ text: t, refType: "", isFreeTalk: false }));
+  if (!lines.length) return alert("請至少輸入一句內容！");
+  const existingIdx = UNITS.findIndex(u => u.id === "custom");
+  const customUnit = {
+    id: "custom",
+    code: "Custom",
+    title: "自訂匯入腳本（" + lines.length + " 句）",
+    filename: "custom_script.wav",
+    tip: "自訂稿件模式：每句唸完自然停頓 0.8 秒，於 Colab 選 SLICE_MODE = free 即可自動切片。",
+    isFreeTalk: false,
+    lines
+  };
+  if (existingIdx >= 0) UNITS[existingIdx] = customUnit;
+  else UNITS.push(customUnit);
+  closeModal("customModal");
+  selectUnit(UNITS.length - 1);
+}
+
+document.addEventListener("keydown", (e) => {
+  if (e.target && (e.target.tagName === "TEXTAREA" || e.target.tagName === "INPUT")) return;
+  if (e.code === "Space" || e.code === "ArrowRight") { e.preventDefault(); nextLineWithPause(); }
+  else if (e.code === "ArrowLeft") { e.preventDefault(); prevLine(); }
+  else if (e.key === "r" || e.key === "R") { e.preventDefault(); triggerRetake(); }
+  else if (e.key === "a" || e.key === "A") { e.preventDefault(); toggleAutoMode(); }
+});
+
+renderSidebar();
+renderStage("準備就緒！建議先點上方「✅ 錄音前 60 秒檢核」，再按「▶ 3 秒倒數開錄」。");
+</script>
+</body>
+</html>
