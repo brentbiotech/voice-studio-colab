@@ -120,7 +120,6 @@ class TestBootstrapHelpers(unittest.TestCase):
             content = cfile.read_text(encoding="utf-8")
             for must_have in [
                 "setuptools<81",
-                "websockets>=10.0,<13.0",
                 "huggingface-hub>=0.25.0,<1.0",
                 "x-transformers==2.31.20",
             ]:

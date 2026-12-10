@@ -2,9 +2,9 @@
 # 說明：
 # - bootstrap.py 會依執行環境動態追加：Colab 預裝之 torch/torchvision/torchaudio（含 cuXXX index）
 #   以及 Python < 3.12 時鎖定 numpy<2.0（Python 3.12+ 則保留預裝 numpy 2.x）。
-# - 本工具組全程走 api_v2.py (FastAPI) ＋ Colab 原生 ipywidgets，不依賴 Gradio。
+# - 本工具組全程走 api_v2.py (FastAPI) ＋ Colab 原生 ipywidgets，不依賴 Gradio，
+#   因此無須降版 websockets（避免與 Colab 預裝 langsmith 產生無害警告）。
 
 setuptools<81
-websockets>=10.0,<13.0
 huggingface-hub>=0.25.0,<1.0
 x-transformers==2.31.20

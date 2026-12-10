@@ -413,7 +413,6 @@ def setup_colab_environment(
         "setuptools<81",
         "huggingface-hub>=0.25.0,<1.0",
         "x-transformers==2.31.20",
-        "websockets>=10.0,<13.0",
         "opencc-python-reimplemented",
         "resampy",
         "jieba",
