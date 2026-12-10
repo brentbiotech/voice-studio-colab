@@ -1,0 +1,50 @@
+# ==================== VoiceStudio-Colab Public Repo .gitignore ====================
+# 嚴格禁止提交任何個人錄音、模型權重、成品音訊、快取與本機環境檔案！
+
+# Python & IDE
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ipynb_checkpoints/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Audio / Video / Media (永不提交任何個人語音或成品)
+*.wav
+*.mp3
+*.m4a
+*.aac
+*.flac
+*.ogg
+*.mp4
+*.mov
+*.mkv
+*.zip
+*.tar.gz
+*.7z
+
+# Model Weights & Checkpoints (永不提交任何模型權重或聲紋)
+*.ckpt
+*.pth
+*.pt
+*.safetensors
+*.bin
+*.onnx
+
+# Runtime & Output Workdirs
+work/
+outputs/
+logs/
+pretrained_models/
+GPT-SoVITS/
+tmp/
+*.srt
+*.list
+*.tsv

@@ -1,0 +1,74 @@
+{
+  "_comment": "VoiceStudio-Colab 中文四段式語氣配音預設模板（跨平台無寫死路徑，由 voice_profile.json 覆寫權重與參考音）",
+  "api_url": "http://127.0.0.1:9880",
+  "weights": {
+    "auto_load_on_start": true,
+    "gpt_weights_path": "",
+    "sovits_weights_path": ""
+  },
+  "default_profile": "俐落專業",
+  "ref_audio_dir": "",
+  "ref_profiles": {
+    "輕鬆聊天": {
+      "ref_audio_filename": "ref_輕鬆聊天.wav",
+      "prompt_text": "",
+      "prompt_lang": "zh",
+      "speed_factor": 1.0,
+      "temperature": 0.72
+    },
+    "俐落專業": {
+      "ref_audio_filename": "ref_俐落專業.wav",
+      "prompt_text": "",
+      "prompt_lang": "zh",
+      "speed_factor": 1.02,
+      "temperature": 0.68
+    },
+    "沉穩溫暖": {
+      "ref_audio_filename": "ref_沉穩溫暖.wav",
+      "prompt_text": "",
+      "prompt_lang": "zh",
+      "speed_factor": 0.98,
+      "temperature": 0.68
+    },
+    "短影音高能": {
+      "ref_audio_filename": "ref_短影音高能.wav",
+      "prompt_text": "",
+      "prompt_lang": "zh",
+      "speed_factor": 1.04,
+      "temperature": 0.72
+    }
+  },
+  "inference_params": {
+    "text_lang": "zh",
+    "top_k": 15,
+    "top_p": 1.0,
+    "temperature": 0.70,
+    "speed_factor": 1.0,
+    "text_split_method": "cut0",
+    "fragment_interval": 0.25,
+    "batch_size": 1,
+    "batch_threshold": 0.75,
+    "split_bucket": false,
+    "repetition_penalty": 1.22,
+    "auto_retry_max": 2,
+    "seed": -1
+  },
+  "chunking": {
+    "max_chars_per_request": 58,
+    "comma_pause_sec": 0.06,
+    "sentence_pause_sec": 0.22,
+    "paragraph_pause_sec": 0.42
+  },
+  "mastering": {
+    "enable_broadcast_mastering": true,
+    "highpass_hz": 80.0,
+    "target_lufs": -16.0,
+    "true_peak_dbtp": -1.0,
+    "export_srt": true
+  },
+  "pronunciation_fixes": {
+    "重複": "重覆",
+    "垃圾": "樂色",
+    "給付": "幾付"
+  }
+}
