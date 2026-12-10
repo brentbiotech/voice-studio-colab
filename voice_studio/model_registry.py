@@ -44,8 +44,7 @@ def list_available_voices(paths: StudioPaths) -> Tuple[List[str], List[str]]:
         if (d / "voice_profile.json").exists():
             ready.append(d.name)
         else:
-            w_dir = d / "weights"
-            has_w = w_dir.exists() and (any(w_dir.glob("*.ckpt")) or any(w_dir.glob("*.pth")))
+            has_w = bool(_glob_ci_recursive(d, ".ckpt") or _glob_ci_recursive(d, ".pth"))
             if has_w:
                 pending.append(d.name)
     return ready, pending
@@ -102,6 +101,35 @@ def parse_custom_fixes(raw_str: str) -> Dict[str, str]:
     return fixes
 
 
+def _glob_ci_recursive(root: Path, suffix: str) -> List[Path]:
+    """大小寫不敏感遞迴掃描特定副檔名（排除隱藏檔與 checkpoints）。"""
+    suf = suffix.lower()
+    found: List[Path] = []
+    if not root.exists():
+        return found
+    for p in sorted(root.rglob("*")):
+        if not p.is_file() or p.name.startswith("."):
+            continue
+        if "checkpoints" in p.parts:
+            continue
+        if p.suffix.lower() == suf:
+            found.append(p)
+    return found
+
+
+def _format_dir_tree_hint(paths: StudioPaths, voice_name: str) -> str:
+    """產出友善診斷文字，列出目前 Drive 實際看得到的資料夾與檔案。"""
+    lines = [f"[目錄診斷] 檢查位置：{paths.models_root}"]
+    if paths.models_root.exists():
+        siblings = sorted(p.name for p in paths.models_root.iterdir() if p.is_dir())
+        lines.append(f"  - 02_models/ 下目前看得到的資料夾：{siblings if siblings else '（空）'}")
+    vdir = paths.model_dir(voice_name)
+    if vdir.exists():
+        all_files = sorted(str(p.relative_to(vdir)) for p in vdir.rglob("*") if p.is_file())
+        lines.append(f"  - {voice_name}/ 底下目前看得到的檔案：{all_files[:20] if all_files else '（空，若剛上傳請稍等 15 秒待 Google Drive 同步完成）'}")
+    return "\n".join(lines)
+
+
 def create_voice_profile_from_folder(
     paths: StudioPaths,
     voice_name: str,
@@ -113,29 +141,71 @@ def create_voice_profile_from_folder(
 ) -> Path:
     """
     自動掃描 `02_models/<voice_name>/weights/` 與 `ref_audios/` 並產生標準 `voice_profile.json`。
-    方便已有本機權重的使用者直接上傳至 Google Drive 後一鍵完成匯入。
+    具備防呆容錯：若使用者不小心把 `.ckpt`/`.pth` 或 `ref_*.wav` 直接放在 `<voice_name>/` 根目錄
+    （或大小寫不同的子資料夾），會自動歸位到標準 `weights/` 與 `ref_audios/` 目錄。
     """
     paths.ensure_drive_layout(voice_name=voice_name)
+    vdir = paths.model_dir(voice_name)
     weights_dir = paths.model_weights_dir(voice_name)
     ref_dir = paths.model_ref_audios_dir(voice_name)
 
+    # 防呆自動歸位：若 weights/ 內沒有，就往整個 <voice_name>/ 遞迴找並移至 weights/
     ckpts = sorted(weights_dir.glob("*.ckpt"))
+    if not ckpts:
+        for cand in _glob_ci_recursive(vdir, ".ckpt"):
+            dst = weights_dir / cand.name
+            if cand.resolve() != dst.resolve():
+                cand.replace(dst)
+                print(f"[自動歸位] 已移動 GPT 權重至 weights/：{cand.name}", flush=True)
+        ckpts = sorted(weights_dir.glob("*.ckpt"))
+
     pths = sorted(weights_dir.glob("*.pth"))
+    if not pths:
+        for cand in _glob_ci_recursive(vdir, ".pth"):
+            dst = weights_dir / cand.name
+            if cand.resolve() != dst.resolve():
+                cand.replace(dst)
+                print(f"[自動歸位] 已移動 SoVITS 權重至 weights/：{cand.name}", flush=True)
+        pths = sorted(weights_dir.glob("*.pth"))
+
     if gpt_filename is None:
         if not ckpts:
-            raise FileNotFoundError(f"在 {weights_dir} 找不到任何 GPT 權重檔（*.ckpt）")
+            hint = _format_dir_tree_hint(paths, voice_name)
+            raise FileNotFoundError(
+                f"在 {weights_dir}（及整個 {vdir}）找不到任何 GPT 權重檔（*.ckpt）！\n{hint}"
+            )
         # 優先挑 e8（實測最穩），其次取最後一顆
         e8 = [p for p in ckpts if "-e8." in p.name or "_e8." in p.name]
         gpt_filename = (e8[-1] if e8 else ckpts[-1]).name
     if sovits_filename is None:
         if not pths:
-            raise FileNotFoundError(f"在 {weights_dir} 找不到任何 SoVITS 權重檔（*.pth）")
+            hint = _format_dir_tree_hint(paths, voice_name)
+            raise FileNotFoundError(
+                f"在 {weights_dir}（及整個 {vdir}）找不到任何 SoVITS 權重檔（*.pth）！\n{hint}"
+            )
         e10 = [p for p in pths if "_e10_" in p.name or "-e10" in p.name]
         sovits_filename = (e10[-1] if e10 else pths[-1]).name
 
     wavs = sorted(ref_dir.glob("*.wav"))
     if not wavs:
-        raise FileNotFoundError(f"在 {ref_dir} 找不到任何參考音檔（*.wav）")
+        for cand in _glob_ci_recursive(vdir, ".wav"):
+            if "candidates" in cand.parts:
+                continue
+            dst = ref_dir / cand.name
+            if cand.resolve() != dst.resolve():
+                cand.replace(dst)
+                print(f"[自動歸位] 已移動參考音至 ref_audios/：{cand.name}", flush=True)
+        wavs = sorted(ref_dir.glob("*.wav"))
+    if not wavs:
+        hint = _format_dir_tree_hint(paths, voice_name)
+        raise FileNotFoundError(
+            f"在 {ref_dir}（及整個 {vdir}）找不到任何參考音檔（*.wav）！\n{hint}"
+        )
+
+    # 若 ref_texts.txt 放在根目錄也自動歸位
+    if not (ref_dir / "ref_texts.txt").exists() and (vdir / "ref_texts.txt").exists():
+        (vdir / "ref_texts.txt").replace(ref_dir / "ref_texts.txt")
+        print("[自動歸位] 已移動 ref_texts.txt 至 ref_audios/", flush=True)
 
     txt_map = parse_ref_texts_file(ref_dir / "ref_texts.txt")
     overrides = ref_text_overrides or {}
