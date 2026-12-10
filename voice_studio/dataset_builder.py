@@ -451,24 +451,26 @@ def transcribe_wav_words(
     sr: int,
     whisper_model,
     language: str = "zh",
+    device: str = "cuda",
 ) -> List[Dict[str, Any]]:
-    """呼叫 Faster-Whisper（直接送 16k float32 陣列繞過 PyAV）產出精準詞級時間戳清單。"""
+    """呼叫 PyTorch 原生 OpenAI Whisper（直接送 16k float32 陣列，完全相容 CUDA 13.0 且免 PyAV）產出詞級時間戳。"""
     audio_16k = resample_to_16k_float32(audio_mono, sr)
-    segments, _ = whisper_model.transcribe(
+    result = whisper_model.transcribe(
         audio_16k,
         language=language,
         word_timestamps=True,
-        vad_filter=True,
+        fp16=(device == "cuda"),
         condition_on_previous_text=False,
         initial_prompt="以下是台灣繁體中文口語錄音，包含自然標點符號。",
     )
     words: List[Dict[str, Any]] = []
-    for seg in segments:
-        if seg.words:
-            for w in seg.words:
-                words.append({"start": float(w.start), "end": float(w.end), "word": str(w.word)})
+    for seg in result.get("segments", []):
+        seg_words = seg.get("words") or []
+        if seg_words:
+            for w in seg_words:
+                words.append({"start": float(w["start"]), "end": float(w["end"]), "word": str(w["word"])})
         else:
-            words.append({"start": float(seg.start), "end": float(seg.end), "word": str(seg.text)})
+            words.append({"start": float(seg["start"]), "end": float(seg["end"]), "word": str(seg.get("text", ""))})
     return words
 
 
@@ -498,12 +500,14 @@ def build_dataset_from_clean_dir(
     whisper_model_size: str = "large-v3",
     device: str = "cuda",
     compute_type: str = "float16",
+    whisper_cache_dir: Optional[Path] = None,
     precomputed_words: Optional[Dict[str, List[Dict[str, Any]]]] = None,
 ) -> Tuple[Path, Path, List[SliceRecord]]:
     """
     從已清理的 48 kHz WAV 目錄建置完整訓練集：
     - `mode="script"`：搭配 `script_path` 做提詞腳本精準對齊（若部分音檔未對齊成功可自動降級自由模式）。
     - `mode="free"`：任意自由錄音／Podcast 模式。
+    - `whisper_cache_dir`：可指向 Google Drive 快取目錄避免重複下載 Whisper 權重。
     - `precomputed_words`：供單元測試或斷點快取直接注入詞級時間戳，免重跑 Whisper。
     回傳：(list_path, meta_json_path, records)
     """
@@ -527,10 +531,14 @@ def build_dataset_from_clean_dir(
 
     whisper_model = None
     if precomputed_words is None:
-        from faster_whisper import WhisperModel  # type: ignore
+        import whisper  # type: ignore
 
-        print(f"[ASR 載入] 啟動 Faster-Whisper `{whisper_model_size}` ({device} / {compute_type})...", flush=True)
-        whisper_model = WhisperModel(whisper_model_size, device=device, compute_type=compute_type)
+        dl_root = None
+        if whisper_cache_dir is not None:
+            Path(whisper_cache_dir).mkdir(parents=True, exist_ok=True)
+            dl_root = str(whisper_cache_dir)
+        print(f"[ASR 載入] 啟動 PyTorch 原生 OpenAI Whisper `{whisper_model_size}` ({device} / {compute_type})...", flush=True)
+        whisper_model = whisper.load_model(whisper_model_size, device=device, download_root=dl_root)
 
     converter = _make_opencc_converter()
     records: List[SliceRecord] = []
@@ -543,7 +551,7 @@ def build_dataset_from_clean_dir(
         words = (
             precomputed_words[wp.name]
             if precomputed_words is not None
-            else transcribe_wav_words(mono, sr, whisper_model)
+            else transcribe_wav_words(mono, sr, whisper_model, device=device)
         )
 
         if mode == "script":
@@ -595,6 +603,19 @@ def build_dataset_from_clean_dir(
     )
     total_min = sum(r.duration_sec for r in records) / 60.0
     print(f"\n[建集完成] 共保留 {len(records)} 條 100% 完整句（有效總長 {total_min:.2f} 分鐘）", flush=True)
+
+    # 釋放 Whisper 佔用的 GPU 顯存，保留完整 VRAM 給後續特徵提取與微調
+    if whisper_model is not None:
+        del whisper_model
+        try:
+            import gc, torch
+
+            gc.collect()
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+        except Exception:
+            pass
+
     return list_path, meta_path, records
 
 

@@ -529,7 +529,7 @@ def setup_colab_environment(
         "pyyaml",
     ]
     if mode == "train":
-        core_pkgs.append("faster-whisper")
+        core_pkgs.append("openai-whisper")
 
     filtered_req = paths.local_root / "requirements_colab_filtered.txt"
     kept, skipped = filter_gsv_requirements(paths.gsv_dir / "requirements.txt", filtered_req)
@@ -584,7 +584,7 @@ def setup_colab_environment(
         "jieba_fast.posseg",
     ]
     if mode == "train":
-        check_mods.append("faster_whisper")
+        check_mods.append("whisper")
     for mod_name in check_mods:
         importlib.import_module(mod_name)
 
