@@ -58,8 +58,32 @@ REQ_EXCLUDE_RE = re.compile(
 
 
 def _run_cmd(cmd: List[str], cwd: Optional[Path] = None, env: Optional[dict] = None) -> None:
+    """執行外部指令並即時串流輸出至 Colab/終端機，失敗時明確印出完整尾端錯誤。"""
     print(f"\n>>> {' '.join(map(str, cmd))}", flush=True)
-    subprocess.run(cmd, cwd=str(cwd) if cwd else None, env=env, check=True)
+    proc = subprocess.Popen(
+        cmd,
+        cwd=str(cwd) if cwd else None,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    tail_lines: List[str] = []
+    assert proc.stdout is not None
+    for line in proc.stdout:
+        print(line, end="", flush=True)
+        tail_lines.append(line)
+        if len(tail_lines) > 80:
+            tail_lines.pop(0)
+    ret = proc.wait()
+    if ret != 0:
+        err_tail = "".join(tail_lines[-30:])
+        raise RuntimeError(
+            f"指令執行失敗（exit code={ret}）：{' '.join(map(str, cmd))}\n"
+            f"--- 錯誤輸出尾端 ---\n{err_tail}"
+        )
 
 
 def mount_google_drive(mount_point: str = "/content/drive") -> Path:
@@ -110,26 +134,47 @@ def check_gpu_ready(require_cuda: bool = True) -> Dict[str, object]:
     return info
 
 
-def build_runtime_constraints(dest_path: Path) -> Path:
-    """結合靜態鎖版清單與目前環境既有的 torch 版本，防止 pip 偷換純 CPU 版 PyTorch。"""
+def build_runtime_constraints(dest_path: Path) -> Tuple[Path, List[str]]:
+    """
+    結合靜態鎖版清單與目前環境既有的 torch / numpy 版本，
+    回傳 (constraints 檔路徑, 需附加的 pip --extra-index-url 清單)。
+    """
     base_file = Path(__file__).resolve().parent / "constraints_colab.txt"
     lines = [
         ln.strip()
         for ln in base_file.read_text(encoding="utf-8").splitlines()
         if ln.strip() and not ln.strip().startswith("#")
     ]
+    extra_indexes: List[str] = []
+
+    # Python < 3.12 鎖 numpy<2.0；Python 3.12/3.13+ 保留預裝 numpy 版本避免無 wheel 編譯失敗
+    if sys.version_info < (3, 12):
+        lines.append("numpy<2.0")
+    else:
+        try:
+            import numpy as _np
+
+            lines.append(f"numpy=={_np.__version__}")
+        except ImportError:
+            pass
+
     for pkg_name in ["torch", "torchvision", "torchaudio"]:
         try:
             mod = importlib.import_module(pkg_name)
             ver = getattr(mod, "__version__", "")
             if ver:
                 lines.append(f"{pkg_name}=={ver}")
+                m = re.search(r"\+(cu\d+)", ver)
+                if m:
+                    idx_url = f"https://download.pytorch.org/whl/{m.group(1)}"
+                    if idx_url not in extra_indexes:
+                        extra_indexes.append(idx_url)
         except ImportError:
             pass
 
     dest_path.parent.mkdir(parents=True, exist_ok=True)
     dest_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    return dest_path
+    return dest_path, extra_indexes
 
 
 def filter_gsv_requirements(src_req: Path, dst_req: Path) -> Tuple[List[str], List[str]]:
@@ -171,6 +216,51 @@ def install_jieba_fast_shim(site_packages: Optional[Path] = None) -> Path:
     )
     print(f"[OK] 已建立純 Python jieba_fast package 墊片：{shim_dir}", flush=True)
     return shim_dir
+
+
+def install_pyopenjtalk_or_stub(
+    constraints_path: Path,
+    extra_index_args: List[str],
+    site_packages: Optional[Path] = None,
+) -> None:
+    """優先安裝 pyopenjtalk-prebuilt；若新版本 Python（如 3.13）尚無 wheel 則寫入安全 stub（不影響中英文）。"""
+    res = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pip",
+            "install",
+            "-c",
+            str(constraints_path),
+            *extra_index_args,
+            "pyopenjtalk-prebuilt",
+        ],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    if res.returncode == 0:
+        print("[OK] 已安裝 pyopenjtalk-prebuilt", flush=True)
+        return
+
+    print(
+        f"[提示] 目前 Python {sys.version_info.major}.{sys.version_info.minor} 無 pyopenjtalk-prebuilt wheel，"
+        "自動寫入輕量相容 stub（中／英文建模與配音完全不受影響）。",
+        flush=True,
+    )
+    if site_packages is None:
+        candidates = [Path(p) for p in site.getsitepackages() if Path(p).exists()]
+        site_packages = candidates[0] if candidates else Path(site.getusersitepackages())
+    stub_dir = site_packages / "pyopenjtalk"
+    stub_dir.mkdir(parents=True, exist_ok=True)
+    (stub_dir / "__init__.py").write_text(
+        'def g2p(text, kana=False, join=True):\n'
+        '    return "" if join else []\n'
+        'def extract_fullcontext(text):\n'
+        '    return []\n',
+        encoding="utf-8",
+    )
 
 
 def clone_or_update_gsv(gsv_dir: Path, pinned_commit: Optional[str] = GSV_PINNED_COMMIT) -> str:
@@ -309,16 +399,22 @@ def setup_colab_environment(
     clone_or_update_gsv(paths.gsv_dir, pinned_commit=pinned_commit)
 
     # 3. 產生動態約束檔並安裝鎖版套件
-    constraints_path = build_runtime_constraints(paths.local_root / "constraints_runtime.txt")
+    constraints_path, extra_indexes = build_runtime_constraints(paths.local_root / "constraints_runtime.txt")
+    extra_idx_args: List[str] = []
+    for url in extra_indexes:
+        extra_idx_args.extend(["--extra-index-url", url])
+
+    print(
+        f"[環境資訊] Python {sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro} | "
+        f"約束檔：{constraints_path}",
+        flush=True,
+    )
     core_pkgs = [
         "setuptools<81",
         "huggingface-hub>=0.25.0,<1.0",
         "x-transformers==2.31.20",
         "websockets>=10.0,<13.0",
-        "gradio==4.44.1",
-        "gradio-client==1.3.0",
         "opencc-python-reimplemented",
-        "pyopenjtalk-prebuilt",
         "resampy",
         "jieba",
         "fastapi",
@@ -328,12 +424,13 @@ def setup_colab_environment(
     if mode == "train":
         core_pkgs.append("faster-whisper")
 
-    _run_cmd([sys.executable, "-m", "pip", "install", "-q", "-c", str(constraints_path), *core_pkgs])
+    _run_cmd([sys.executable, "-m", "pip", "install", "-c", str(constraints_path), *extra_idx_args, *core_pkgs])
+    install_pyopenjtalk_or_stub(constraints_path, extra_idx_args)
 
     filtered_req = paths.local_root / "requirements_colab_filtered.txt"
     kept, skipped = filter_gsv_requirements(paths.gsv_dir / "requirements.txt", filtered_req)
     print(f"[依賴過濾] 保留 {len(kept)} 項，排除 {len(skipped)} 項衝突/編譯套件。", flush=True)
-    _run_cmd([sys.executable, "-m", "pip", "install", "-q", "-c", str(constraints_path), "-r", str(filtered_req)])
+    _run_cmd([sys.executable, "-m", "pip", "install", "-c", str(constraints_path), *extra_idx_args, "-r", str(filtered_req)])
 
     install_jieba_fast_shim()
 

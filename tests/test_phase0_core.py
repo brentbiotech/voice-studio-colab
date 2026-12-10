@@ -116,15 +116,12 @@ class TestBootstrapHelpers(unittest.TestCase):
     def test_constraints_and_req_filter_and_shim(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
-            cfile = bootstrap.build_runtime_constraints(root / "constraints_rt.txt")
+            cfile, _extra_idx = bootstrap.build_runtime_constraints(root / "constraints_rt.txt")
             content = cfile.read_text(encoding="utf-8")
             for must_have in [
-                "numpy<2.0",
                 "setuptools<81",
                 "websockets>=10.0,<13.0",
                 "huggingface-hub>=0.25.0,<1.0",
-                "gradio==4.44.1",
-                "gradio-client==1.3.0",
                 "x-transformers==2.31.20",
             ]:
                 self.assertIn(must_have, content)

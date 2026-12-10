@@ -1,11 +1,10 @@
-# VoiceStudio-Colab 經實測驗證之相容套件鎖版清單
-# 說明：Colab 執行 bootstrap.py 時會額外動態附加目前預裝之 torch/torchvision/torchaudio 版本，
-# 防止任何相依套件把 CUDA 版 PyTorch 偷換成純 CPU 版。
+# VoiceStudio-Colab 經實測驗證之基礎相容套件鎖版清單
+# 說明：
+# - bootstrap.py 會依執行環境動態追加：Colab 預裝之 torch/torchvision/torchaudio（含 cuXXX index）
+#   以及 Python < 3.12 時鎖定 numpy<2.0（Python 3.12+ 則保留預裝 numpy 2.x）。
+# - 本工具組全程走 api_v2.py (FastAPI) ＋ Colab 原生 ipywidgets，不依賴 Gradio。
 
-numpy<2.0
 setuptools<81
 websockets>=10.0,<13.0
 huggingface-hub>=0.25.0,<1.0
-gradio==4.44.1
-gradio-client==1.3.0
 x-transformers==2.31.20
